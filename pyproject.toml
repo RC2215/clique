@@ -1,40 +1,58 @@
-[tool.poetry]
+[project]
 name = "rc-clique"
 version = "0.1.0"
 description = "An exclusive group. A winning leader."
-authors = ["RC2215 <88962047+RC2215@users.noreply.github.com>"]
+authors = [
+    { name = "RC2215", email = "88962047+RC2215@users.noreply.github.com" },
+]
 readme = "README.md"
+license = "MIT"
+keywords = ["click", "cli", "command-line"]
+requires-python = ">=3.10,<4.0"
+dynamic = ["classifiers"]
+dependencies = [
+    "click>=8.4.0,<9.0.0",
+    "blinker>=1.9.0,<2.0.0",
+]
+
+[project.urls]
+Repository = "https://github.com/rc2215/clique"
+
+[tool.poetry]
 packages = [
     { include = "clique" },
 ]
-license = "MIT"
-
-[tool.poetry.dependencies]
-python = "^3.10"
-click = "^8.4.0"
-blinker = "^1.9.0"
-contextvars = "^2.4"
-
-[tool.poetry.group.leaders]
-optional = true
-
-[tool.poetry.group.leaders.dependencies]
-openai = "^2.36.0"
-prompt-toolkit = "^3.0.52"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Typing :: Typed",
+]
 
 [tool.poetry.group.dev.dependencies]
-mypy = "^2.1.0"
 ruff = "^0.15.13"
+mypy = "^2.1.0"
 pytest = "^9.0.3"
 
 [tool.ruff]
+target-version = "py310"
 line-length = 120
+show-fixes = true
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "UP", "W", "ICN"]
 
 [tool.ruff.format]
 quote-style = "single"
+
+[tool.mypy]
+python_version = "3.10"
+files = ["clique"]
+strict = true
+show_error_codes = true
+disallow_subclassing_any = false
 
 [build-system]
 requires = ["poetry-core"]

@@ -1,73 +1,123 @@
-<div align="center"><img src="docs/_static/clique_logo.png" alt="Clique Logo"/></div>
+<div align="center"><img src="https://raw.githubusercontent.com/rc2215/clique/main/docs/_static/clique_logo.png" alt="Clique Logo"/></div>
 
 # Clique
-
 > An exclusive group. A winning leader.
 
-**Clique** is a modular extension for [Click](https://click.palletsprojects.com/) [TBD].
+**Clique** is a modular extension for [Click](https://click.palletsprojects.com/), designed to enable seamless integration and
+provide practical features for advanced CLI development.
+
+Clique follows the DRY (Don't Repeat Yourself) principle,
+allowing you to define a command once, clone it,
+and reuse it across multiple groups with granular control over its execution and output.
+At its core is the Leader architecture, which manages each group,
+including progress tracking and message formatting.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/rc2215/clique/blob/main/LICENSE)
 
 ## Table of Contents
+
 - [Key Features](#key-features)
+- [Requirements](#requirements)
 - [Installation](#installation)
 - [Usage Example](#usage-example)
 - [License](#license)
 
 ## Key Features
-[TBD]
+
+- **Decoupled Progress Reporting:** Label-based progress updates enable selective CLI monitoring.
+- **Command Reuse:** `clone_command` reuses command definitions across groups with preset parameters.
+- **Flexible Registration:** `add_command` supports command aliases and custom help text within the group.
+- **Leader Orchestration:** The `Leader` customizes each group's behavior, messaging, and progress notifications.
+- **Configurable Logging:** `log_settings` enables colorized logging and automatic `-v` verbosity support.
+
+## Requirements
+
+- Python >= 3.10
+- [Click](https://click.palletsprojects.com/) >= 8.4
+- [Blinker](https://blinker.readthedocs.io/) >= 1.9
 
 ## Installation
-[TBD]
+
+### From PyPI
+
+**Using pip:**
+```bash
+pip install rc-clique
+```
+
+**Using Poetry:**
+```bash
+poetry add rc-clique
+```
+
+### From GitHub
+
+**Using pip:**
+```bash
+pip install git+https://github.com/rc2215/clique.git
+```
+
+**Using Poetry:**
+```bash
+poetry add git+https://github.com/rc2215/clique.git
+```
 
 ## Usage Example
 
 ```python
 import logging
 from time import sleep
+from typing import Final
 
 import click
 
-from clique import CliqueGroup, clone_command, pass_leader, progress_generator
+from clique import CliqueGroup, Leader, LogSettings, clone_command, pass_leader
+from clique.progress_notification import progress_generator
 
 _logger = logging.getLogger(__name__)
 
+LOG_SETTINGS: Final[LogSettings] = {'default_level': logging.INFO}
+TEMPLATES: Final[dict[str, str]] = {'task_completed': '$time. Everything you need is here.'}
 
-def get_package():
-    for eta in progress_generator(range(2215), 'package_implementation'):
-        sleep(eta)
+
+def get_package() -> str:
+    _logger.debug('Run with -v to see this message...')
+    for _ in progress_generator(range(2215), 'package_implementation'):
+        sleep(0.0001)
     return 'Clique'
 
 
-@click.command(name='cmd')
+@click.command(name='base_name')
 @click.option('-q', '--question', help='Help me help you', required=True)
 @pass_leader
-def command(leader, question):
+def command(leader: Leader, question: str) -> None:
     """
     Answer some of your questions about Clique
     """
     with leader.progress_notification('package_implementation'):
-        get_package()
-    leader.send_message(key='task_completed', values={'completion_time': 'now'})
+        package = get_package()
+    leader.send_message(key='task_completed', values={'time': 'Now'})
 
-    leader.send_message(f'Check the docs for the answer to your question: "{question}"')
+    leader.send_message(f'Check the {package} documentation for: "{question}"')
 
 
 new_command = clone_command(command, 'clone', overrides={'question': 'How do I clone a cmd?'})
 
 
-@click.group(cls=CliqueGroup, log_settings={'default_level': logging.DEBUG})
-def group():
+@click.group(cls=CliqueGroup, log_settings=LOG_SETTINGS, message_templates=TEMPLATES)
+def group() -> None:
     _logger.warning('Colorized logs have just started...')
 
 
 group.add_command(command, name='demo', aliases=['ex', 'am', 'ple'])
-group.add_command(new_command, help_text='')
+group.add_command(new_command, help_text='Like "command", but with a preset question')
+
+
+if __name__ == '__main__':
+    group()
 ```
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
----
+This project is licensed under the MIT License. See the [LICENSE](https://github.com/rc2215/clique/blob/main/LICENSE) file for details.
