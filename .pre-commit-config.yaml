@@ -1,16 +1,18 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.15
+    rev: 0671d8ab202c4ac093b78433ae5baf74f3fc7246  # frozen: v0.15.15
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.1.0
+    rev: d2823d321df3af8f878f7ee3414dc94d037145b9  # frozen: v2.1.0
     hooks:
       - id: mypy
+        additional_dependencies: ["click>=8.4.0,<9.0.0", "blinker>=1.9.0,<2.0.0"]
+        pass_filenames: false
   - repo: https://github.com/python-poetry/poetry
-    rev: 1.8.5
+    rev: 07025d0628a2d7b3af9650cefef645bac5bbd290  # frozen: 2.5.3
     hooks:
       - id: poetry-check
       - id: poetry-lock

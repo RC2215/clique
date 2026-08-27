@@ -4,6 +4,13 @@ from os import PathLike
 from typing import Any, ClassVar, TextIO
 
 
+def isatty(stream: TextIO) -> bool:
+    try:
+        return stream.isatty()
+    except Exception:
+        return False
+
+
 class BaseFormatter(logging.Formatter):
     default_msec_format = '%s.%03d'
     default_record_format = '%(asctime)s | %(levelname)s | %(name)s.%(funcName)s:%(lineno)d | %(message)s'
@@ -14,15 +21,16 @@ class BaseFormatter(logging.Formatter):
 
 
 class ColoredStreamFormatter(BaseFormatter):
-    GREY = '\x1b[38;20m'
-    YELLOW = '\x1b[33;20m'
-    RED = '\x1b[31;20m'
+    DEFAULT = '\x1b[39m'
+    GREY = '\x1b[90m'
+    YELLOW = '\x1b[33m'
+    RED = '\x1b[31m'
     BOLD_RED = '\x1b[31;1m'
     RESET = '\x1b[0m'
 
     COLORS_MAP: ClassVar[dict[int, str]] = {
         logging.DEBUG: GREY,
-        logging.INFO: GREY,
+        logging.INFO: DEFAULT,
         logging.WARNING: YELLOW,
         logging.ERROR: RED,
         logging.CRITICAL: BOLD_RED,
@@ -33,25 +41,26 @@ class ColoredStreamFormatter(BaseFormatter):
         return self.COLORS_MAP.get(record.levelno, '') + formatted + self.RESET
 
 
-def set_logger(level: int, stream: TextIO = sys.stdout, file_path: str | PathLike[str] | None = None) -> None:
+def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLike[str] | None = None) -> None:
     """
     Configure the root logger for the entire application.
     Note: This function is intended to be called once at the application's entry point.
 
     :param level: Logging level applied to the logger and all handlers.
-    :param stream: Text stream for console logging, e.g. ``sys.stdout`` or ``sys.stderr``.
+    :param stream: Text stream for console logging. Defaults to ``sys.stderr``.
     :param file_path: Path to a log file. If provided, a file handler is added in append mode.
     """
     logger = logging.getLogger()
     logger.setLevel(level)
 
+    stream = stream if stream is not None else sys.stderr
     handler = logging.StreamHandler(stream)
     handler.setLevel(level)
-    handler.setFormatter(ColoredStreamFormatter())
+    handler.setFormatter(ColoredStreamFormatter() if isatty(stream) else BaseFormatter())
     logger.addHandler(handler)
 
     if file_path:
-        file_handler = logging.FileHandler(file_path, mode='a')
+        file_handler = logging.FileHandler(file_path, encoding='utf-8')
         file_handler.setLevel(level)
         file_handler.setFormatter(BaseFormatter())
         logger.addHandler(file_handler)
