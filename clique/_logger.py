@@ -33,7 +33,7 @@ class ColoredStreamFormatter(BaseFormatter):
         return self.COLORS_MAP.get(record.levelno, '') + formatted + self.RESET
 
 
-def set_logger(level: int, stream: TextIO = sys.stdout, file_path: str | PathLike[str] | None = None) -> None:
+def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLike[str] | None = None) -> None:
     """
     Configure the root logger for the entire application.
     Note: This function is intended to be called once at the application's entry point.
@@ -45,7 +45,7 @@ def set_logger(level: int, stream: TextIO = sys.stdout, file_path: str | PathLik
     logger = logging.getLogger()
     logger.setLevel(level)
 
-    handler = logging.StreamHandler(stream)
+    handler = logging.StreamHandler(stream or sys.stdout)
     handler.setLevel(level)
     handler.setFormatter(ColoredStreamFormatter())
     logger.addHandler(handler)
