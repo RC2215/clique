@@ -140,4 +140,4 @@ class CliqueGroup(Group):
 
     def invoke(self, ctx: Context) -> Any:
         _set_leader(ctx, self._leader)
-        return self._leader.invoke(group_callback=super().invoke)
+        return self._leader.invoke(group_invoke=super().invoke)

@@ -44,15 +44,18 @@ class Leader:
         assert self.ctx
         setattr(self.ctx, self._progressbar_attr_name, progressbar)
 
-    def invoke(self, group_callback: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:  # noqa: PLR6301
+    def invoke(self, group_invoke: Callable[[Context], Any], *args: Any, **kwargs: Any) -> Any:  # noqa: PLR6301
         """
         [TBD]
 
-        :param group_callback:
+        :param group_invoke:
+        :param ctx:
         :param args:
         :param kwargs:
         """
-        return group_callback(self.ctx)
+        if not self.ctx:
+            raise LeaderException('No active Context found for group invocation')
+        return group_invoke(self.ctx)
 
     def _echo(self, *args: Any, **kwargs: Any) -> None:
         """
