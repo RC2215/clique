@@ -49,7 +49,6 @@ class Leader:
         [TBD]
 
         :param group_invoke:
-        :param ctx:
         :param args:
         :param kwargs:
         """
