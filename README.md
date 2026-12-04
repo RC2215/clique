@@ -99,7 +99,7 @@ def group() -> None:
 
 
 group.add_command(command, name='demo', aliases=['ex', 'am', 'ple'])
-group.add_command(new_command, help_text='')
+group.add_command(new_command, help_text='Like "command", but with a preset question')
 
 
 if __name__ == '__main__':

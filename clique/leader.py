@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from string import Template
@@ -44,16 +44,17 @@ class Leader:
         assert self.ctx
         setattr(self.ctx, self._progressbar_attr_name, progressbar)
 
-    def invoke(self, *args: Any, **kwargs: Any) -> None:
-        """.
-        Run the leader's own logic once its :class:`CliqueGroup` has been invoked.
+    def invoke(self, group_callback: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:  # noqa: PLR6301
+        """
+        [TBD]
 
+        :param group_callback:
         :param args:
         :param kwargs:
         """
-        pass
+        return group_callback(self.ctx)
 
-    def _echo(self, *args: Any, **kwargs: Any) -> None:  # noqa: PLR6301
+    def _echo(self, *args: Any, **kwargs: Any) -> None:
         """
         Write a message to the user.
 
