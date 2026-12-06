@@ -4,6 +4,13 @@ from os import PathLike
 from typing import Any, ClassVar, TextIO
 
 
+def isatty(stream: TextIO) -> bool:
+    try:
+        return stream.isatty()
+    except Exception:
+        return False
+
+
 class BaseFormatter(logging.Formatter):
     default_msec_format = '%s.%03d'
     default_record_format = '%(asctime)s | %(levelname)s | %(name)s.%(funcName)s:%(lineno)d | %(message)s'
@@ -39,7 +46,7 @@ def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLi
     Note: This function is intended to be called once at the application's entry point.
 
     :param level: Logging level applied to the logger and all handlers.
-    :param stream: Text stream for console logging, e.g. ``sys.stdout`` or ``sys.stderr``.
+    :param stream: Text stream for console logging. Defaults to ``sys.stderr``.
     :param file_path: Path to a log file. If provided, a file handler is added in append mode.
     """
     logger = logging.getLogger()
@@ -48,7 +55,7 @@ def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLi
     stream = stream if stream is not None else sys.stderr
     handler = logging.StreamHandler(stream)
     handler.setLevel(level)
-    handler.setFormatter(ColoredStreamFormatter() if stream.isatty() else BaseFormatter())
+    handler.setFormatter(ColoredStreamFormatter() if isatty(stream) else BaseFormatter())
     logger.addHandler(handler)
 
     if file_path:
