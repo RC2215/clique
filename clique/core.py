@@ -115,6 +115,12 @@ class CliqueGroup(Group):
         cmd_name = self._aliases.get(cmd_name, cmd_name)
         return super().get_command(ctx, cmd_name)
 
+    def resolve_command(self, ctx: Context, args: list[str]) -> tuple[str | None, Command | None, list[str]]:
+        cmd_name, cmd, args = super().resolve_command(ctx, args)
+        if cmd_name is not None:
+            cmd_name = self._aliases.get(cmd_name, cmd_name)
+        return cmd_name, cmd, args
+
     def format_commands(self, ctx: Context, formatter: HelpFormatter) -> None:
         commands = []
         for subcommand in self.list_commands(ctx):
