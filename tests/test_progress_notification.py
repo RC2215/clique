@@ -8,13 +8,24 @@ from rc_clique import progress_generator
 from rc_clique.progress_notification import ProgressNotifier, ProgressTracker
 
 
-def track(label):
-    events = []
-    tracker = ProgressTracker(label)
-    tracker.track_start(lambda length: events.append(('start', length)))
-    tracker.track_step(lambda step, position: events.append(('step', step, position)))
-    tracker.track_stop(lambda: events.append(('stop',)))
-    return tracker, events
+# REVIEW: `track` is now a fixture that untracks every tracker it created at teardown, so a failing assertion can no
+#         longer leak listeners into later tests. It returns the events only; the tests no longer call `untrack()`.
+@pytest.fixture(scope='function')
+def track():
+    trackers = []
+
+    def track(label):
+        events = []
+        tracker = ProgressTracker(label)
+        tracker.track_start(lambda length: events.append(('start', length)))
+        tracker.track_step(lambda step, position: events.append(('step', step, position)))
+        tracker.track_stop(lambda: events.append(('stop',)))
+        trackers.append(tracker)
+        return events
+
+    yield track
+    for tracker in trackers:
+        tracker.untrack()
 
 
 class Backlog:
@@ -44,26 +55,22 @@ def test_progress_generator_items(tasks, expected):
     assert list(progress_generator(tasks, 'items')) == expected
 
 
-def test_progress_generator_notifications():
-    tracker, events = track('sprint')
+def test_progress_generator_notifications(track):
+    events = track('sprint')
 
     assert list(progress_generator(['design', 'build', 'ship'], 'sprint')) == ['design', 'build', 'ship']
     assert events == [('start', 3), ('step', 1, 1), ('step', 1, 2), ('step', 1, 3), ('stop',)]
 
-    tracker.untrack()
 
-
-def test_progress_generator_empty():
-    tracker, events = track('holiday')
+def test_progress_generator_empty(track):
+    events = track('holiday')
 
     assert list(progress_generator([], 'holiday')) == []
     assert events == [('start', 0), ('stop',)]
 
-    tracker.untrack()
 
-
-def test_progress_generator_break():
-    tracker, events = track('meeting')
+def test_progress_generator_break(track):
+    events = track('meeting')
 
     tasks = progress_generator(['agenda', 'minutes', 'actions', 'follow-up', 'review'], 'meeting')
     for task in tasks:
@@ -72,11 +79,9 @@ def test_progress_generator_break():
     tasks.close()
     assert events == [('start', 5), ('step', 1, 1), ('step', 1, 2), ('stop',)]
 
-    tracker.untrack()
 
-
-def test_progress_generator_consumer_exception():
-    tracker, events = track('deadline')
+def test_progress_generator_consumer_exception(track):
+    events = track('deadline')
 
     tasks = progress_generator(['draft', 'review', 'publish'], 'deadline')
     with pytest.raises(RuntimeError, match='Missed the deadline'):
@@ -86,11 +91,9 @@ def test_progress_generator_consumer_exception():
     tasks.close()
     assert events == [('start', 3), ('step', 1, 1), ('step', 1, 2), ('stop',)]
 
-    tracker.untrack()
 
-
-def test_progress_generator_iterable_exception():
-    tracker, events = track('backlog')
+def test_progress_generator_iterable_exception(track):
+    events = track('backlog')
 
     tasks = []
     with pytest.raises(RuntimeError, match='Out of office'):
@@ -99,11 +102,9 @@ def test_progress_generator_iterable_exception():
     assert tasks == ['triage', 'estimate']
     assert events == [('start', 4), ('step', 1, 1), ('step', 1, 2), ('stop',)]
 
-    tracker.untrack()
 
-
-def test_progress_generator_unsized(caplog):
-    tracker, events = track('overtime')
+def test_progress_generator_unsized(track, caplog):
+    events = track('overtime')
 
     tasks = (task for task in ['email', 'call'])
     with caplog.at_level('WARNING'):
@@ -111,67 +112,62 @@ def test_progress_generator_unsized(caplog):
     assert 'Ignoring notification request for "overtime"' in caplog.text
     assert events == []
 
-    tracker.untrack()
 
-
+# REVIEW: `request.addfinalizer(tracker.untrack)` instead of `untrack()` on the last line: cleanup also runs when
+#         the test fails. (This test needs its own callback, so it does not use the `track` fixture.)
 @pytest.mark.parametrize('track_method', ['track_start', 'track_step', 'track_stop'])
-def test_progress_generator_tracker_exception(track_method):
+def test_progress_generator_tracker_exception(request, track_method):
     def complain(**kwargs):
         raise RuntimeError('Not my job')
 
     tracker = ProgressTracker('complaint')
+    request.addfinalizer(tracker.untrack)
     getattr(tracker, track_method)(complain)
 
     with pytest.raises(RuntimeError, match='Not my job'):
         list(progress_generator(['listen', 'reply'], 'complaint'))
 
-    tracker.untrack()
 
-
-def test_progress_tracker_label():
-    design_tracker, design_events = track('design')
-    deploy_tracker, deploy_events = track('deploy')
+def test_progress_tracker_label(track):
+    design_events = track('design')
+    deploy_events = track('deploy')
 
     list(progress_generator(['sketch'], 'design'))
     assert design_events == [('start', 1), ('step', 1, 1), ('stop',)]
     assert deploy_events == []
 
-    design_tracker.untrack()
-    deploy_tracker.untrack()
 
-
-def test_progress_tracker_thread():
-    tracker, events = track('remote')
-
-    tasks = []
-    thread = threading.Thread(target=lambda: tasks.extend(progress_generator(['commute', 'work'], 'remote')))
+def run_in_thread(func):
+    thread = threading.Thread(target=func)
     thread.start()
     thread.join()
+
+
+def run_in_fresh_context(func):
+    contextvars.Context().run(func)
+
+
+# REVIEW: merged test_progress_tracker_thread and test_progress_tracker_separate_fresh_contexts (removed): one spec
+#         item, "a generator in another context does not reach the tracker". The fresh-context case no longer runs
+#         `untrack` inside the tracker's context: the tag is fixed when the tracker is created.
+@pytest.mark.parametrize('run', [run_in_thread, run_in_fresh_context])
+def test_progress_tracker_other_context(track, run):
+    events = track('remote')
+
+    tasks = []
+    run(lambda: tasks.extend(progress_generator(['commute', 'work'], 'remote')))
     assert tasks == ['commute', 'work']
     assert events == []
 
-    tracker.untrack()
 
-
-def test_progress_tracker_fresh_context():
+def test_progress_tracker_fresh_context(track):
     # A context that never saw a tracker or generator: both must still agree on the tag.
     def run():
-        tracker, events = track('onboard')
+        events = track('onboard')
         list(progress_generator(['badge'], 'onboard'))
-        tracker.untrack()
         return events
 
     assert contextvars.Context().run(run) == [('start', 1), ('step', 1, 1), ('stop',)]
-
-
-def test_progress_tracker_separate_fresh_contexts():
-    tracker_context = contextvars.Context()
-    tracker, events = tracker_context.run(track, 'offboard')
-
-    contextvars.Context().run(lambda: list(progress_generator(['laptop'], 'offboard')))
-    assert events == []
-
-    tracker_context.run(tracker.untrack)
 
 
 def run_in_copied_context(func):
@@ -189,36 +185,34 @@ def run_in_task(func):
 
 
 @pytest.mark.parametrize('run', [run_in_copied_context, run_in_task])
-def test_progress_tracker_copied_context(run):
-    tracker, events = track('delegate')
+def test_progress_tracker_copied_context(track, run):
+    events = track('delegate')
 
     run(lambda: list(progress_generator(['assign', 'check'], 'delegate')))
     assert events == [('start', 2), ('step', 1, 1), ('step', 1, 2), ('stop',)]
 
-    tracker.untrack()
 
+# REVIEW: untracks with a new tracker for the label, which states the spec item directly ("`untrack()` disconnects
+#         every listener for the label"); this also removes the unused `other_tracker` variable.
+def test_progress_tracker_untrack(track):
+    events = track('resign')
+    other_events = track('resign')
 
-def test_progress_tracker_untrack():
-    tracker, events = track('resign')
-    other_tracker, other_events = track('resign')
-
-    tracker.untrack()
+    ProgressTracker('resign').untrack()
     list(progress_generator(['notice', 'handover'], 'resign'))
     assert events == []
     assert other_events == []
 
 
-def test_progress_notifier_start():
-    tracker, events = track('kickoff')
+def test_progress_notifier_start(track):
+    events = track('kickoff')
 
     ProgressNotifier('kickoff', 7).notify_start()
     assert events == [('start', 7)]
 
-    tracker.untrack()
 
-
-def test_progress_notifier_step_clamped():
-    tracker, events = track('quota')
+def test_progress_notifier_step_clamped(track):
+    events = track('quota')
 
     notifier = ProgressNotifier('quota', 3)
     notifier.notify_start()
@@ -227,11 +221,9 @@ def test_progress_notifier_step_clamped():
     notifier.notify_step()
     assert events == [('start', 3), ('step', 2, 2), ('step', 1, 3), ('step', 0, 3)]
 
-    tracker.untrack()
 
-
-def test_progress_notifier_restart():
-    tracker, events = track('rehire')
+def test_progress_notifier_restart(track):
+    events = track('rehire')
 
     notifier = ProgressNotifier('rehire', 2)
     notifier.notify_start()
@@ -240,5 +232,3 @@ def test_progress_notifier_restart():
     notifier.notify_start()
     notifier.notify_step()
     assert events == [('start', 2), ('step', 1, 1), ('stop',), ('start', 2), ('step', 1, 1)]
-
-    tracker.untrack()

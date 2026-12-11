@@ -1,3 +1,5 @@
+import contextlib
+
 import click
 import pytest
 
@@ -12,6 +14,25 @@ class Administrator:
     pass
 
 
+# REVIEW: replaces RecordingLead and the `recording_lead` fixture. They patched the private `_progressbar_factory`
+#         and kept the bars in a class attribute shared between tests. Leader reads `progressbar_factory`
+#         when it is created, so patching the module name is enough, and monkeypatch undoes it after the test.
+@pytest.fixture(scope='function')
+def progressbars(monkeypatch):
+    """Arguments of every progress bar created; build the group after this fixture, with `make_group()`."""
+    bars = []
+
+    def factory(**kwargs):
+        bars.append(kwargs)
+        return click.progressbar(**kwargs)
+
+    monkeypatch.setattr('rc_clique.leader.progressbar_factory', factory)
+    return bars
+
+
+# REVIEW: removed the local `make_group` helper: the tests use the `make_group` fixture from conftest.py.
+
+
 @pytest.mark.parametrize('invalid_leader_class', [Administrator, Leader(), 'Leader', None])
 def test_invalid_leader_class(invalid_leader_class):
     with pytest.raises(CliqueException, match=f'must be a subclass of {Leader}'):
@@ -21,52 +42,70 @@ def test_invalid_leader_class(invalid_leader_class):
             pass
 
 
+# --- pass_leader ---
+
+
+# REVIEW: asserts the Leader's exact type instead of echoing `leader.ctx.__class__.__name__`
+#         (`ctx` is covered by test_ctx_inside_command), and adds the spec item "Click parameters follow".
 @pytest.mark.parametrize('leader_class', [Leader, TechLead])
-def test_pass_leader(runner, leader_class):
-    @click.group(cls=CliqueGroup, leader_class=leader_class)
+def test_pass_leader(runner, make_group, leader_class):
+    group = make_group(leader_class=leader_class)
+
+    @group.command()
+    @click.option('--title', default='lead')
+    @pass_leader
+    def promote(leader, title):
+        assert type(leader) is leader_class
+        leader.send_message(f'Promoted to {title}')
+
+    result = runner.invoke(group, ['promote', '--title', 'manager'])
+    assert result.exit_code == 0, result.output
+    assert result.output == 'Promoted to manager\n'
+
+
+# REVIEW: new, spec item "In nested groups, the innermost CliqueGroup's Leader is used".
+def test_pass_leader_innermost_group(runner):
+    @click.group(cls=CliqueGroup, message_templates={'who': 'Company'})
+    def company():
+        pass
+
+    @company.group(cls=CliqueGroup, message_templates={'who': 'Team'})
+    def team():
+        pass
+
+    @team.command()
+    @pass_leader
+    def promote(leader):
+        leader.send_message(key='who')
+
+    result = runner.invoke(company, ['team', 'promote'])
+    assert result.exit_code == 0, result.output
+    assert result.output == 'Team\n'
+
+
+# REVIEW: the pass_leader error tests moved up from the end of the file, next to the other pass_leader tests.
+def test_pass_leader_without_context():
+    @pass_leader
+    def promote(leader):
+        pass
+
+    with pytest.raises(CliqueException, match='No Leader object found'):
+        promote()
+
+
+def test_pass_leader_without_clique_group(runner):
+    @click.group()
     def group():
         pass
 
     @group.command()
     @pass_leader
     def promote(leader):
-        assert isinstance(leader, leader_class)
-        leader.send_message(leader.ctx.__class__.__name__)
-
-    result = runner.invoke(group, ['promote'])
-    assert result.exit_code == 0
-    assert result.output == 'Context\n'
-
-
-class RecordingLead(Leader):
-    """Leader that records the arguments of every progress bar it creates."""
-
-    bars = []
-
-    def __init__(self, message_templates=None):
-        super().__init__(message_templates)
-        factory = self._progressbar_factory
-
-        def recording_factory(**kwargs):
-            RecordingLead.bars.append(kwargs)
-            return factory(**kwargs)
-
-        self._progressbar_factory = recording_factory
-
-
-@pytest.fixture
-def recording_lead():
-    RecordingLead.bars = []
-    yield RecordingLead
-    RecordingLead.bars = []
-
-
-def make_group(leader_class=Leader, message_templates=None):
-    @click.group(cls=CliqueGroup, leader_class=leader_class, message_templates=message_templates)
-    def group():
         pass
 
-    return group
+    result = runner.invoke(group, ['promote'])
+    assert result.exit_code == 1
+    assert 'Error: No Leader object found' in result.output
 
 
 # --- ctx / attrs / invoke ---
@@ -80,9 +119,7 @@ def test_attrs_default():
     assert Leader().attrs == {}
 
 
-def test_ctx_inside_command(runner):
-    group = make_group()
-
+def test_ctx_inside_command(runner, group):
     @group.command()
     @click.pass_context
     @pass_leader
@@ -122,7 +159,7 @@ def test_invoke_passes_active_context():
         ({}, ''),
     ],
 )
-def test_send_message(runner, kwargs, expected):
+def test_send_message(runner, make_group, kwargs, expected):
     group = make_group(message_templates={'greet': 'Hello $name!', 'empty': ''})
 
     @group.command()
@@ -135,20 +172,10 @@ def test_send_message(runner, kwargs, expected):
     assert result.output == expected
 
 
-def test_send_message_key_without_templates(runner):
-    group = make_group()
-
-    @group.command()
-    @pass_leader
-    def announce(leader):
-        leader.send_message(key='greet')
-
-    result = runner.invoke(group, ['announce'])
-    assert result.exit_code == 0, result.output
-    assert result.output == ''
+# REVIEW: removed test_send_message_key_without_templates: covered by the `{'key': 'unknown'}` case above.
 
 
-def test_send_message_text_and_key(runner):
+def test_send_message_text_and_key(runner, make_group):
     group = make_group(message_templates={'greet': 'Hello'})
 
     @group.command()
@@ -161,37 +188,29 @@ def test_send_message_text_and_key(runner):
     assert 'Error: Cannot mix raw text and template key' in result.output
 
 
-def test_send_message_err(runner):
-    group = make_group()
-
+# REVIEW: merged test_send_message_err and test_send_message_no_newline (removed): one spec item,
+#         "kwargs are passed to click.secho". test_send_message_color stays separate: it needs `color=True`,
+#         and with it `secho` adds a reset code to unstyled text too.
+@pytest.mark.parametrize(
+    'kwargs, stdout, stderr',
+    [
+        ({'err': True}, '', 'Escalated\n'),
+        ({'nl': False}, 'Escalated', ''),
+    ],
+)
+def test_send_message_kwargs(runner, group, kwargs, stdout, stderr):
     @group.command()
     @pass_leader
     def escalate(leader):
-        leader.send_message('to stdout')
-        leader.send_message('to stderr', err=True)
+        leader.send_message('Escalated', **kwargs)
 
     result = runner.invoke(group, ['escalate'])
-    assert result.exit_code == 0
-    assert result.stdout == 'to stdout\n'
-    assert result.stderr == 'to stderr\n'
+    assert result.exit_code == 0, result.output
+    assert result.stdout == stdout
+    assert result.stderr == stderr
 
 
-def test_send_message_no_newline(runner):
-    group = make_group()
-
-    @group.command()
-    @pass_leader
-    def memo(leader):
-        leader.send_message('one', nl=False)
-        leader.send_message('two')
-
-    result = runner.invoke(group, ['memo'])
-    assert result.output == 'onetwo\n'
-
-
-def test_send_message_color(runner):
-    group = make_group()
-
+def test_send_message_color(runner, group):
     @group.command()
     @pass_leader
     def alert(leader):
@@ -201,7 +220,7 @@ def test_send_message_color(runner):
     assert result.output == click.style('urgent', fg='red') + '\n'
 
 
-def test_send_message_templates_per_group(runner):
+def test_send_message_templates_per_group(runner, make_group):
     sales = make_group(message_templates={'status': 'Sales on track'})
     support = make_group(message_templates={'status': 'Support on track'})
 
@@ -226,8 +245,8 @@ def test_progress_notification_outside_context():
             pass
 
 
-def test_progress_notification_shows_bar(runner, recording_lead):
-    group = make_group(leader_class=recording_lead)
+def test_progress_notification_shows_bar(runner, make_group, progressbars):
+    group = make_group()
 
     @group.command()
     @pass_leader
@@ -239,65 +258,82 @@ def test_progress_notification_shows_bar(runner, recording_lead):
     result = runner.invoke(group, ['audit'])
     assert result.exit_code == 0, result.output
     assert result.output == 'audit\nq1,q2,q3\n'
-    assert recording_lead.bars == [{'label': 'audit', 'length': 3}]
+    assert progressbars == [{'label': 'audit', 'length': 3}]
 
 
-@pytest.mark.parametrize('inside', [True, False])
-def test_progress_notification_ignores_other_generators(runner, recording_lead, inside):
-    group = make_group(leader_class=recording_lead)
+# REVIEW: split from test_progress_notification_ignores_other_generators (removed), which branched on `inside`.
+def test_progress_notification_ignores_other_labels(runner, make_group, progressbars):
+    group = make_group()
 
     @group.command()
     @pass_leader
     def audit(leader):
-        if inside:
-            with leader.progress_notification('audit'):
-                list(progress_generator(['q1', 'q2'], 'payroll'))
-        else:
-            with leader.progress_notification('audit'):
-                pass
-            list(progress_generator(['q1', 'q2'], 'audit'))
+        with leader.progress_notification('audit'):
+            list(progress_generator(['q1', 'q2'], 'payroll'))
 
     result = runner.invoke(group, ['audit'])
     assert result.exit_code == 0, result.output
     assert result.output == ''
-    assert recording_lead.bars == []
+    assert progressbars == []
 
 
-@pytest.mark.parametrize('exit_mode', ['normal', 'exception', 'break'])
-def test_progress_notification_cleanup(runner, recording_lead, exit_mode):
-    group = make_group(leader_class=recording_lead)
+# REVIEW: the other half of the split test above.
+def test_progress_notification_ignores_generators_outside(runner, make_group, progressbars):
+    group = make_group()
 
     @group.command()
     @pass_leader
     def audit(leader):
-        try:
-            with leader.progress_notification('audit'):
-                tasks = progress_generator(['q1', 'q2', 'q3'], 'audit')
-                for task in tasks:
-                    if exit_mode == 'exception':
-                        raise ValueError('missing receipt')
-                    if exit_mode == 'break':
-                        break
-                    assert leader.ctx_progressbar is not None
-        except ValueError:
-            pass
-
-        assert leader.ctx_progressbar is None
-        # The label is no longer tracked
-        list(progress_generator(['q4'], 'audit'))
-        assert len(recording_lead.bars) == 1
-        # A later notification in the same command works
         with leader.progress_notification('audit'):
-            list(progress_generator(['q5', 'q6'], 'audit'))
-        assert leader.ctx_progressbar is None
+            pass
+        list(progress_generator(['q1', 'q2'], 'audit'))
 
     result = runner.invoke(group, ['audit'])
     assert result.exit_code == 0, result.output
-    assert recording_lead.bars == [{'label': 'audit', 'length': 3}, {'label': 'audit', 'length': 2}]
+    assert result.output == ''
+    assert progressbars == []
 
 
-def test_progress_notification_exception_propagates(runner):
+def finish(tasks):
+    list(tasks)
+
+
+def fail(tasks):
+    for _ in tasks:
+        raise ValueError('missing receipt')
+
+
+def stop(tasks):
+    for _ in tasks:
+        break
+
+
+# REVIEW: simplified: each way of leaving the block is a function (`finish`, `fail`, `stop`) instead of
+#         `if exit_mode == ...` inside the loop; `contextlib.suppress` replaces try/except; no asserts on
+#         `leader.ctx_progressbar` (not in the spec). A bar that was not closed makes the second block raise,
+#         and a label that is still tracked shows up as an extra entry in `progressbars`. Fixes ruff B007.
+@pytest.mark.parametrize('leave', [finish, fail, stop])
+def test_progress_notification_cleanup(runner, make_group, progressbars, leave):
     group = make_group()
+
+    @group.command()
+    @pass_leader
+    def audit(leader):
+        with contextlib.suppress(ValueError), leader.progress_notification('audit'):
+            leave(progress_generator(['q1', 'q2', 'q3'], 'audit'))
+        # The label is no longer tracked
+        list(progress_generator(['q4'], 'audit'))
+        # A later notification in the same command works
+        with leader.progress_notification('audit'):
+            list(progress_generator(['q5', 'q6'], 'audit'))
+
+    result = runner.invoke(group, ['audit'])
+    assert result.exit_code == 0, result.output
+    assert progressbars == [{'label': 'audit', 'length': 3}, {'label': 'audit', 'length': 2}]
+
+
+# REVIEW: added the `exit_code` check.
+def test_progress_notification_exception_propagates(runner, group):
     error = ValueError('missing receipt')
 
     @group.command()
@@ -308,12 +344,11 @@ def test_progress_notification_exception_propagates(runner):
                 raise error
 
     result = runner.invoke(group, ['audit'])
+    assert result.exit_code == 1
     assert result.exception is error
 
 
-def test_progress_notification_while_bar_active(runner):
-    group = make_group()
-
+def test_progress_notification_while_bar_active(runner, group):
     @group.command()
     @pass_leader
     def audit(leader):
@@ -327,63 +362,35 @@ def test_progress_notification_while_bar_active(runner):
     assert 'Error: Cannot start a progress notification while a progress bar is active' in result.output
 
 
-@pytest.mark.parametrize('nested_label', ['audit', 'payroll'])
-def test_progress_notification_several_bars(runner, nested_label):
-    group = make_group()
-
+# REVIEW: split from test_progress_notification_several_bars (removed), which branched on `nested_label`.
+def test_progress_notification_nested_generators(runner, group):
     @group.command()
     @pass_leader
     def audit(leader):
         with leader.progress_notification('audit'):
-            if nested_label == 'audit':
-                for _ in progress_generator(['q1'], 'audit'):
-                    list(progress_generator(['q2'], 'audit'))
-            else:
-                with leader.progress_notification('payroll'):
-                    for _ in progress_generator(['q1'], 'audit'):
-                        list(progress_generator(['q2'], 'payroll'))
+            for _ in progress_generator(['q1'], 'audit'):
+                list(progress_generator(['q2'], 'audit'))
 
     result = runner.invoke(group, ['audit'])
     assert result.exit_code == 1
     assert 'Error: Cannot raise several progress bars simultaneously' in result.output
 
 
-@pytest.mark.parametrize(
-    'method, args, message',
-    [
-        ('_update_progressbar', (1, 1), 'Cannot find ProgressBar object for updating'),
-        ('_end_progressbar', (), 'Cannot find ProgressBar object for stopping'),
-    ],
-)
-def test_progressbar_missing(method, args, message):
-    leader = Leader()
-    with click.Context(click.Command('audit')):
-        with pytest.raises(LeaderException, match=message):
-            getattr(leader, method)(*args)
-
-
-# --- pass_leader without a Leader ---
-
-
-def test_pass_leader_without_context():
-    @pass_leader
-    def promote(leader):
-        pass
-
-    with pytest.raises(CliqueException, match='No Leader object found'):
-        promote()
-
-
-def test_pass_leader_without_clique_group(runner):
-    @click.group()
-    def group():
-        pass
-
+# REVIEW: the other half of the split test above.
+def test_progress_notification_nested_labels(runner, group):
     @group.command()
     @pass_leader
-    def promote(leader):
-        pass
+    def audit(leader):
+        with leader.progress_notification('audit'), leader.progress_notification('payroll'):
+            for _ in progress_generator(['q1'], 'audit'):
+                list(progress_generator(['q2'], 'payroll'))
 
-    result = runner.invoke(group, ['promote'])
+    result = runner.invoke(group, ['audit'])
     assert result.exit_code == 1
-    assert 'Error: No Leader object found' in result.output
+    assert 'Error: Cannot raise several progress bars simultaneously' in result.output
+
+
+# REVIEW: removed test_progressbar_missing: it called the private `_update_progressbar` / `_end_progressbar`.
+#         Through the public API these errors occur when a generator starts before the block and steps inside it,
+#         and then "for stopping" replaces "for updating". That behaviour is not decided yet; proposed as an
+#         `Open:` item for SPEC.md. Coverage of leader.py drops by those two `raise` lines.

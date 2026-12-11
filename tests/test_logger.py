@@ -1,13 +1,17 @@
 import codecs
 import io
 import logging
+import re
 import sys
 
 import click
 import pytest
 
 from rc_clique import CliqueException, CliqueGroup
-from rc_clique._logger import BaseFormatter, ColoredStreamFormatter, isatty, set_logger
+from rc_clique._logger import ColoredStreamFormatter, set_logger
+
+# REVIEW: the `root_logger` fixture moved to conftest.py; this line keeps it applied to every test in this file.
+pytestmark = pytest.mark.usefixtures('root_logger')
 
 
 class TTYStream(io.StringIO):
@@ -20,64 +24,50 @@ class BrokenStream(io.StringIO):
         raise ValueError('I/O operation on closed file')
 
 
-@pytest.fixture(autouse=True)
-def root_logger():
-    """Restore the root logger's level and handlers after each test."""
-    logger = logging.getLogger()
-    original_level = logger.level
-    original_handlers = list(logger.handlers)
-    logger.preexisting_handlers = original_handlers
-    yield logger
-    del logger.preexisting_handlers
-    for handler in list(logger.handlers):
-        if handler not in original_handlers:
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(original_level)
+# REVIEW: removed the `added_handlers(logger, kind)` and `make_record` helpers: the first is now a conftest fixture,
+#         the second is no longer needed since the formatters are tested through `set_logger`.
 
 
-def added_handlers(logger, kind=logging.StreamHandler):
-    """Handlers of exactly ``kind`` added during the test (pytest installs its own subclasses on the root)."""
-    return [h for h in logger.handlers if type(h) is kind and h not in logger.preexisting_handlers]
+# --- set_logger ---
 
 
-def make_record(level=logging.INFO, msg='hello'):
-    return logging.LogRecord('clique.test', level, __file__, 42, msg, None, None, func='do_it')
+# REVIEW: removed test_isatty; replaced by test_set_logger_broken_isatty (same behaviour, through `set_logger`).
+# REVIEW: removed the direct formatter tests:
+#         - test_base_formatter_default_format (read the private `_fmt`) and test_base_formatter_msec_format:
+#           replaced by the full-line regex in test_set_logger_plain_stream;
+#         - test_base_formatter_custom_format and test_colored_formatter_unknown_level_has_no_color:
+#           a custom format and custom levels are not in the spec;
+#         - test_colored_formatter_uses_default_format: duplicate;
+#         - test_colored_formatter_wraps_with_level_color: replaced by test_set_logger_tty_colors.
 
 
-# isatty
+@pytest.mark.parametrize('level', [logging.DEBUG, logging.INFO, logging.ERROR])
+def test_set_logger_sets_levels(root_logger, added_handlers, level):
+    set_logger(level, io.StringIO())
+    assert root_logger.level == level
+    (handler,) = added_handlers()
+    assert handler.level == level
 
 
-@pytest.mark.parametrize('stream, expected', [(TTYStream(), True), (io.StringIO(), False), (BrokenStream(), False)])
-def test_isatty(stream, expected):
-    assert isatty(stream) is expected
+# REVIEW: the whole record is now checked with one regex (format, '.' before the msec, function and message), in place
+#         of the two removed BaseFormatter tests; dropped the assert on the formatter class (implementation detail).
+def test_set_logger_plain_stream(added_handlers):
+    stream = io.StringIO()
+    set_logger(logging.INFO, stream)
+
+    (handler,) = added_handlers()
+    assert handler.stream is stream
+
+    logging.getLogger('clique.test').info('plain message')
+    assert re.fullmatch(
+        r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \| INFO \| clique\.test\.test_set_logger_plain_stream:\d+ \| '
+        r'plain message\n',
+        stream.getvalue(),
+    )
 
 
-# Formatters
-
-
-def test_base_formatter_default_format():
-    formatter = BaseFormatter()
-    assert formatter._fmt == BaseFormatter.default_record_format
-
-    output = formatter.format(make_record())
-    assert output.endswith(' | INFO | clique.test.do_it:42 | hello')
-
-
-def test_base_formatter_msec_format():
-    record = make_record()
-    record.created = 0
-    record.msecs = 7
-    output = BaseFormatter().format(record)
-    timestamp = output.split(' | ')[0]
-    assert timestamp.endswith('.007')
-
-
-def test_base_formatter_custom_format():
-    formatter = BaseFormatter('%(levelname)s:%(message)s')
-    assert formatter.format(make_record(logging.WARNING, 'careful')) == 'WARNING:careful'
-
-
+# REVIEW: replaces test_set_logger_tty_stream (WARNING only) and test_colored_formatter_wraps_with_level_color
+#         (called the formatter directly): every level, through `set_logger`.
 @pytest.mark.parametrize(
     'level, color',
     [
@@ -88,103 +78,59 @@ def test_base_formatter_custom_format():
         (logging.CRITICAL, ColoredStreamFormatter.BOLD_RED),
     ],
 )
-def test_colored_formatter_wraps_with_level_color(level, color):
-    formatter = ColoredStreamFormatter('%(message)s')
-    assert formatter.format(make_record(level, 'msg')) == f'{color}msg{ColoredStreamFormatter.RESET}'
-
-
-def test_colored_formatter_unknown_level_has_no_color():
-    formatter = ColoredStreamFormatter('%(message)s')
-    assert formatter.format(make_record(25, 'msg')) == f'msg{ColoredStreamFormatter.RESET}'
-
-
-def test_colored_formatter_uses_default_format():
-    output = ColoredStreamFormatter().format(make_record())
-    assert ' | INFO | clique.test.do_it:42 | hello' in output
-
-
-# set_logger
-
-
-@pytest.mark.parametrize('level', [logging.DEBUG, logging.INFO, logging.ERROR])
-def test_set_logger_sets_levels(root_logger, level):
-    set_logger(level, io.StringIO())
-    assert root_logger.level == level
-    (handler,) = added_handlers(root_logger)
-    assert handler.level == level
-
-
-def test_set_logger_plain_stream(root_logger):
-    stream = io.StringIO()
-    set_logger(logging.INFO, stream)
-
-    (handler,) = added_handlers(root_logger)
-    assert handler.stream is stream
-    assert type(handler.formatter) is BaseFormatter
-
-    logging.getLogger('clique.test').info('plain message')
-    output = stream.getvalue()
-    assert '| INFO | clique.test.test_set_logger_plain_stream:' in output
-    assert output.rstrip('\n').endswith('| plain message')
-    assert '\x1b[' not in output
-
-
-def test_set_logger_tty_stream(root_logger):
+def test_set_logger_tty_colors(level, color):
     stream = TTYStream()
+    set_logger(logging.DEBUG, stream)
+
+    logging.getLogger('clique.test').log(level, 'colored message')
+    output = stream.getvalue()
+    assert output.startswith(color)
+    assert output.endswith(f'colored message{ColoredStreamFormatter.RESET}\n')
+
+
+# REVIEW: new, replaces test_isatty: a stream whose `isatty()` raises is not a TTY, so no colours.
+def test_set_logger_broken_isatty():
+    stream = BrokenStream()
     set_logger(logging.INFO, stream)
 
-    (handler,) = added_handlers(root_logger)
-    assert type(handler.formatter) is ColoredStreamFormatter
-
-    logging.getLogger('clique.test').warning('colored message')
-    output = stream.getvalue()
-    assert output.startswith(ColoredStreamFormatter.YELLOW)
-    assert f'colored message{ColoredStreamFormatter.RESET}' in output
+    logging.getLogger('clique.test').warning('plain message')
+    assert 'plain message' in stream.getvalue()
+    assert '\x1b[' not in stream.getvalue()
 
 
-def test_set_logger_defaults_to_stderr(root_logger, monkeypatch):
-    fake_stderr = io.StringIO()
-    monkeypatch.setattr(sys, 'stderr', fake_stderr)
+# REVIEW: merged test_set_logger_defaults_to_stderr and test_set_logger_default_stderr_tty_is_colored (removed);
+#         checks the logged output instead of the handler's stream and formatter class.
+@pytest.mark.parametrize('stderr, colored', [(io.StringIO(), False), (TTYStream(), True)])
+def test_set_logger_defaults_to_stderr(monkeypatch, stderr, colored):
+    monkeypatch.setattr(sys, 'stderr', stderr)
     set_logger(logging.INFO)
 
-    (handler,) = added_handlers(root_logger)
-    assert handler.stream is fake_stderr
+    logging.getLogger('clique.test').warning('to stderr')
+    assert 'to stderr' in stderr.getvalue()
+    assert ('\x1b[' in stderr.getvalue()) is colored
 
 
-def test_set_logger_default_stderr_tty_is_colored(root_logger, monkeypatch):
-    monkeypatch.setattr(sys, 'stderr', TTYStream())
-    set_logger(logging.INFO)
-
-    (handler,) = added_handlers(root_logger)
-    assert type(handler.formatter) is ColoredStreamFormatter
+# REVIEW: removed test_set_logger_filters_below_level: the handler level is checked by test_set_logger_sets_levels,
+#         and filtering by level by test_verbosity below.
 
 
-def test_set_logger_filters_below_level(root_logger):
-    stream = io.StringIO()
-    set_logger(logging.WARNING, stream)
-
-    logger = logging.getLogger('clique.test')
-    logger.info('hidden')
-    logger.warning('shown')
-    assert 'hidden' not in stream.getvalue()
-    assert 'shown' in stream.getvalue()
+# REVIEW: merged test_set_logger_without_file_adds_single_handler and test_set_logger_empty_file_path_is_ignored.
+@pytest.mark.parametrize('file_path', [None, ''])
+def test_set_logger_without_file(added_handlers, file_path):
+    set_logger(logging.INFO, io.StringIO(), file_path)
+    assert added_handlers(logging.FileHandler) == []
 
 
-def test_set_logger_without_file_adds_single_handler(root_logger):
-    set_logger(logging.INFO, io.StringIO())
-    assert added_handlers(root_logger, logging.FileHandler) == []
-
-
+# REVIEW: dropped the assert on the formatter class: "the file is never coloured" is checked on the content.
 @pytest.mark.parametrize('as_str', [True, False])
-def test_set_logger_with_file(root_logger, tmp_path, as_str):
+def test_set_logger_with_file(added_handlers, tmp_path, as_str):
     log_file = tmp_path / 'app.log'
     log_file.write_text('existing line\n', encoding='utf-8')
     stream = TTYStream()
     set_logger(logging.DEBUG, stream, str(log_file) if as_str else log_file)
 
-    (file_handler,) = added_handlers(root_logger, logging.FileHandler)
+    (file_handler,) = added_handlers(logging.FileHandler)
     assert file_handler.level == logging.DEBUG
-    assert type(file_handler.formatter) is BaseFormatter
     assert codecs.lookup(file_handler.encoding).name == 'utf-8'  # not the locale's encoding
 
     logging.getLogger('clique.test').debug('to file — ünïcode')
@@ -197,15 +143,11 @@ def test_set_logger_with_file(root_logger, tmp_path, as_str):
     assert ColoredStreamFormatter.GREY in stream.getvalue()
 
 
-def test_set_logger_empty_file_path_is_ignored(root_logger):
-    set_logger(logging.INFO, io.StringIO(), '')
-    assert added_handlers(root_logger, logging.FileHandler) == []
+# --- CliqueGroup log_settings ---
 
 
-# CliqueGroup log_settings
-
-
-def make_group(**log_settings):
+# REVIEW: renamed from `make_group`, which is now a conftest fixture with another signature.
+def make_logged_group(**log_settings):
     @click.group(cls=CliqueGroup, log_settings=log_settings)
     def group():
         pass
@@ -222,7 +164,7 @@ def make_group(**log_settings):
 
 def test_log_settings_missing_default_level():
     with pytest.raises(CliqueException, match='Missing default level or group callback'):
-        make_group(stream=io.StringIO())
+        make_logged_group(stream=io.StringIO())
 
 
 def test_log_settings_missing_callback():
@@ -230,77 +172,66 @@ def test_log_settings_missing_callback():
         CliqueGroup('group', log_settings={'default_level': logging.INFO})
 
 
-def test_log_settings_adds_verbose_option():
-    group = make_group(default_level=logging.WARNING, stream=io.StringIO())
-    (option,) = [p for p in group.params if p.name == 'verbose']
-    assert option.opts == ['-v', '--verbose']
-    assert option.count is True
-
-
+# REVIEW: merged with test_log_settings_adds_verbose_option (removed), which inspected `group.params`;
+#         the flag works as a counter in test_verbosity (`-vv`).
 def test_verbose_option_help(runner):
-    group = make_group(default_level=logging.WARNING, stream=io.StringIO())
+    group = make_logged_group(default_level=logging.WARNING, stream=io.StringIO())
 
     result = runner.invoke(group, ['--help'])
     assert result.exit_code == 0
     assert '-v, --verbose  Increase log verbosity\n' in result.output
 
 
-def test_no_log_settings_no_verbose_option():
-    @click.group(cls=CliqueGroup)
-    def group():
-        pass
-
-    assert not any(p.name == 'verbose' for p in group.params)
-
-
-def test_logger_not_configured_until_invoked(root_logger):
-    before = list(root_logger.handlers)
-    make_group(default_level=logging.WARNING, stream=io.StringIO())
-    assert root_logger.handlers == before
+# REVIEW: checked through `--help` instead of `group.params`.
+def test_no_log_settings_no_verbose_option(runner, group):
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert '--verbose' not in result.output
 
 
+# REVIEW: added the spec item "--help exits before the callback runs, so it does not configure logging".
+def test_logger_not_configured_until_invoked(runner, root_logger):
+    handlers = list(root_logger.handlers)
+    group = make_logged_group(default_level=logging.WARNING, stream=io.StringIO())
+    assert root_logger.handlers == handlers
+
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert root_logger.handlers == handlers
+
+
+ALL = ['warning msg', 'info msg', 'debug msg']
+
+
+# REVIEW: merged test_verbosity_lowers_level and test_verbosity_controls_output (removed): same invocations,
+#         checks both the root level and the messages shown.
 @pytest.mark.parametrize(
-    'args, expected_level',
+    'args, level, shown',
     [
-        ([], logging.WARNING),
-        (['-v'], logging.INFO),
-        (['--verbose'], logging.INFO),
-        (['-vv'], logging.DEBUG),
-        (['-vvv'], logging.NOTSET),
-        (['-vvvvvv'], logging.NOTSET),
+        ([], logging.WARNING, ['warning msg']),
+        (['-v'], logging.INFO, ['warning msg', 'info msg']),
+        (['--verbose'], logging.INFO, ['warning msg', 'info msg']),
+        (['-vv'], logging.DEBUG, ALL),
+        (['-vvv'], logging.NOTSET, ALL),
+        (['-vvvvvv'], logging.NOTSET, ALL),
     ],
 )
-def test_verbosity_lowers_level(runner, root_logger, args, expected_level):
-    group = make_group(default_level=logging.WARNING, stream=io.StringIO())
-    result = runner.invoke(group, [*args, 'run'])
-    assert result.exit_code == 0, result.output
-    assert root_logger.level == expected_level
-
-
-@pytest.mark.parametrize(
-    'args, shown, hidden',
-    [
-        ([], ['warning msg'], ['info msg', 'debug msg']),
-        (['-v'], ['warning msg', 'info msg'], ['debug msg']),
-        (['-vv'], ['warning msg', 'info msg', 'debug msg'], []),
-    ],
-)
-def test_verbosity_controls_output(runner, args, shown, hidden):
+def test_verbosity(runner, root_logger, args, level, shown):
     stream = io.StringIO()
-    group = make_group(default_level=logging.WARNING, stream=stream)
+    group = make_logged_group(default_level=logging.WARNING, stream=stream)
+
     result = runner.invoke(group, [*args, 'run'])
     assert result.exit_code == 0, result.output
+    assert root_logger.level == level
 
     output = stream.getvalue()
-    for msg in shown:
-        assert msg in output
-    for msg in hidden:
-        assert msg not in output
+    for msg in ALL:
+        assert (msg in output) is (msg in shown)
 
 
 def test_log_settings_file_path(runner, root_logger, tmp_path):
     log_file = tmp_path / 'cli.log'
-    group = make_group(default_level=logging.INFO, stream=io.StringIO(), file_path=log_file)
+    group = make_logged_group(default_level=logging.INFO, stream=io.StringIO(), file_path=log_file)
     result = runner.invoke(group, ['run'])
     assert result.exit_code == 0, result.output
 
@@ -311,13 +242,16 @@ def test_log_settings_file_path(runner, root_logger, tmp_path):
     assert 'debug msg' not in content
 
 
-def test_group_callback_still_runs(runner):
+# REVIEW: renamed from test_group_callback_still_runs and extended with the spec item "the root logger is configured
+#         before the group body": the body records the level; `default_level=INFO` with `-v` gives DEBUG
+#         (the spec's own example).
+def test_logger_configured_before_group_body(runner, root_logger):
     calls = []
 
     @click.group(cls=CliqueGroup, log_settings={'default_level': logging.INFO, 'stream': io.StringIO()})
     @click.option('--name', default='x')
     def group(name):
-        calls.append(name)
+        calls.append((name, root_logger.level))
 
     @group.command()
     def run():
@@ -325,4 +259,4 @@ def test_group_callback_still_runs(runner):
 
     result = runner.invoke(group, ['-v', '--name', 'leader', 'run'])
     assert result.exit_code == 0, result.output
-    assert calls == ['leader']
+    assert calls == [('leader', logging.DEBUG)]

@@ -1,86 +1,10 @@
 import click
 import pytest
 
-from rc_clique import CliqueException, CliqueGroup, Leader, pass_leader
+from rc_clique import CliqueException, CliqueGroup, Leader
 
 
-def test_group_commands(runner):
-    @click.command()
-    def defer():
-        """
-        Reschedule important things for a later time
-        """
-        raise NotImplementedError()
-
-    group = CliqueGroup(commands={'cancel': defer})
-
-    result = runner.invoke(group, ['--help'])
-    assert result.exit_code == 0
-    assert 'defer' not in result.output
-    assert 'cancel' in result.output
-    assert 'Reschedule important things for a later time' in result.output
-
-    result = runner.invoke(group, ['defer'])
-    assert result.exit_code == 2
-    assert "No such command 'defer'." in result.output
-
-    result = runner.invoke(group, ['cancel'])
-    assert result.exit_code == 1
-    assert isinstance(result.exception, NotImplementedError)
-
-
-def test_add_command(runner):
-    failure_name, success_name, non_existent_name = 'idle', 'do', 'complete'
-
-    @click.command(name=failure_name)
-    def fail():
-        pass
-
-    @click.command(name=non_existent_name)
-    def succeed():
-        pass
-
-    group = CliqueGroup(commands=[fail])
-    with pytest.raises(CliqueException, match=f'A command named {failure_name!r} already exists'):
-        group.add_command(fail)
-    group.add_command(fail, name='stop')
-    group.add_command(succeed, name=success_name, help_text='Just do')
-
-    result = runner.invoke(group, ['--help'])
-    assert 'Just do\n' in result.output
-
-    result = runner.invoke(group, [success_name])
-    assert result.exit_code == 0
-
-    result = runner.invoke(group, [non_existent_name])
-    assert result.exit_code == 2
-
-
-def test_command_aliases(runner, group):
-    @click.command()
-    def status():
-        """
-        Report the project status
-        """
-        click.echo('Still working on it...')
-
-    group.add_command(status, aliases=['stat', 'st'], help_text='')
-    with pytest.raises(CliqueException, match=f'A command named {"status"!r} already exists'):
-        group.add_command(status, name='poll', aliases=['status'])
-    with pytest.raises(CliqueException, match=f'A command named {"st"!r} already exists'):
-        group.add_command(status, name='st')
-
-    for name in ('status', 'stat', 'st'):
-        result = runner.invoke(group, [name])
-        assert result.exit_code == 0
-        assert result.output == 'Still working on it...\n'
-
-    result = runner.invoke(group, ['--help'])
-    assert result.exit_code == 0
-    assert 'status (st, stat)\n' in result.output
-    assert 'Report the project status' not in result.output
-
-
+# REVIEW: EpilogLeader, LoudLeader and the `report` fixture moved here from the middle of the file.
 class EpilogLeader(Leader):
     @property
     def attrs(self):
@@ -109,6 +33,9 @@ def report():
     return report
 
 
+# REVIEW: removed test_group_commands: it overlapped this test (mapping keys are the names, the original name is not
+#         reachable). Its extra check, that an exception in a command propagates, is Click's behaviour, not Clique's.
+#         Added the "No such command" message check from it.
 def test_commands_mapping(runner, report):
     group = CliqueGroup(commands={'summary': report, 'recap': report})
 
@@ -119,6 +46,7 @@ def test_commands_mapping(runner, report):
 
     result = runner.invoke(group, ['report'])
     assert result.exit_code == 2
+    assert "No such command 'report'." in result.output
 
 
 def test_commands_sequence(runner, report):
@@ -155,22 +83,7 @@ def test_leader_attrs_passed_to_group(runner):
     assert 'Led by example' in result.output
 
 
-def test_message_templates_per_group(runner):
-    @click.command()
-    @pass_leader
-    def greet(leader):
-        leader.send_message(key='hello', values={'name': 'team'})
-
-    first = CliqueGroup(commands=[greet], message_templates={'hello': 'Hi $name'})
-    second = CliqueGroup(commands=[greet], message_templates={'hello': 'Good morning, $name'})
-
-    result = runner.invoke(first, ['greet'])
-    assert result.exit_code == 0
-    assert result.output == 'Hi team\n'
-
-    result = runner.invoke(second, ['greet'])
-    assert result.exit_code == 0
-    assert result.output == 'Good morning, team\n'
+# REVIEW: removed test_message_templates_per_group: duplicate of test_leader.py::test_send_message_templates_per_group.
 
 
 def test_invoke_through_leader(runner, report):
@@ -183,6 +96,66 @@ def test_invoke_through_leader(runner, report):
     result = runner.invoke(group, ['report'])
     assert result.exit_code == 0, result.output
     assert result.output == 'Leading the way\nGroup body\nAll done\n'
+
+
+# REVIEW: split from test_add_command (removed), which mixed name override, conflict and help_text.
+#         This part: the command is registered under `name`, and its original name is not reachable.
+def test_add_command_name(runner, group, report):
+    group.add_command(report, name='digest')
+
+    result = runner.invoke(group, ['digest'])
+    assert result.exit_code == 0
+    assert result.output == 'All done\n'
+
+    result = runner.invoke(group, ['report'])
+    assert result.exit_code == 2
+    assert "No such command 'report'." in result.output
+
+
+# REVIEW: split from test_add_command (removed): it registered the same command twice (`fail` as 'idle' and 'stop')
+#         but never invoked the second name.
+def test_add_command_twice(runner, group, report):
+    group.add_command(report)
+    group.add_command(report, name='digest')
+
+    for name in ('report', 'digest'):
+        result = runner.invoke(group, [name])
+        assert result.exit_code == 0
+        assert result.output == 'All done\n'
+
+
+# REVIEW: the conflict cases of test_add_command and test_command_aliases, gathered in one parametrized test.
+#         The "nothing is registered" part stays in test_failed_add_command_registers_nothing.
+@pytest.mark.parametrize(
+    'name, aliases, conflict',
+    [
+        ('report', None, 'report'),  # name of an existing command
+        ('rep', None, 'rep'),  # name equal to an existing alias
+        ('digest', ['report'], 'report'),  # alias equal to an existing name
+        ('digest', ['dig', 'rep'], 'rep'),  # alias of an existing command
+    ],
+)
+def test_add_command_conflict(group, report, name, aliases, conflict):
+    group.add_command(report, aliases=['rep'])
+
+    with pytest.raises(CliqueException, match=f'A command named {conflict!r} already exists'):
+        group.add_command(report, name=name, aliases=aliases)
+
+
+# REVIEW: reduced to "every alias invokes the command". Conflicts moved to test_add_command_conflict;
+#         `help_text=''` and the alias order in the list are covered by test_empty_help_text and
+#         test_command_list_section.
+def test_command_aliases(runner, group):
+    @click.command()
+    def status():
+        click.echo('Still working on it...')
+
+    group.add_command(status, aliases=['stat', 'st'])
+
+    for name in ('status', 'stat', 'st'):
+        result = runner.invoke(group, [name])
+        assert result.exit_code == 0
+        assert result.output == 'Still working on it...\n'
 
 
 def test_failed_add_command_registers_nothing(runner, group, report):
@@ -223,24 +196,33 @@ def test_empty_help_text(runner, group, report):
     assert '  report\n' in result.output
 
 
-def test_hidden_command(runner, group, report):
-    @click.command(hidden=True)
-    def secret():
-        click.echo('Classified')
-
-    group.add_command(report)
-    group.add_command(secret, aliases=['sec'])
+def test_command_list_section(runner, group, report):
+    group.add_command(report, aliases=['stat', 'st'])
 
     result = runner.invoke(group, ['--help'])
     assert result.exit_code == 0
-    assert 'report' in result.output
-    assert 'secret' not in result.output
-    assert 'sec' not in result.output
+    assert 'Commands:\n  report (st, stat)  Summarize the week\n' in result.output
 
-    for name in ('secret', 'sec'):
+
+# REVIEW: merged with test_hidden_command_sorted_first (removed). The hidden `archive` sorts before `report`, so the
+#         exact `Commands:` section also covers a hidden command listed before a visible one.
+def test_hidden_command(runner, group, report):
+    @click.command(hidden=True)
+    def archive():
+        click.echo('Archived')
+
+    group.add_command(archive, aliases=['arc'])
+    group.add_command(report)
+
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert 'Commands:\n  report  Summarize the week\n' in result.output
+    assert 'arc' not in result.output
+
+    for name in ('archive', 'arc'):
         result = runner.invoke(group, [name])
         assert result.exit_code == 0
-        assert result.output == 'Classified\n'
+        assert result.output == 'Archived\n'
 
 
 def test_only_hidden_commands(runner, group):
@@ -255,6 +237,8 @@ def test_only_hidden_commands(runner, group):
     assert 'Commands' not in result.output
 
 
+# REVIEW: unchanged, but not in SPEC.md: add a spec item ("aliases are resolved in `resolve_command`, also with
+#         `resilient_parsing`, e.g. for shell completion") or remove this test.
 @pytest.mark.parametrize(
     'args, expected_name, found',
     [
@@ -275,25 +259,3 @@ def test_resolve_command_resilient_parsing(group, args, expected_name, found):
     assert cmd_name == expected_name
     assert (cmd is status) is found
     assert remaining == []
-
-
-def test_command_list_section(runner, group, report):
-    group.add_command(report, aliases=['stat', 'st'])
-
-    result = runner.invoke(group, ['--help'])
-    assert result.exit_code == 0
-    assert 'Commands:\n  report (st, stat)  Summarize the week\n' in result.output
-
-
-def test_hidden_command_sorted_first(runner, group, report):
-    @click.command(hidden=True)
-    def archive():
-        pass
-
-    group.add_command(archive)
-    group.add_command(report)
-
-    result = runner.invoke(group, ['--help'])
-    assert result.exit_code == 0
-    assert 'archive' not in result.output
-    assert 'Commands:\n  report  Summarize the week\n' in result.output
