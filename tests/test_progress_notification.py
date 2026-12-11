@@ -153,6 +153,27 @@ def test_progress_tracker_thread():
     tracker.untrack()
 
 
+def test_progress_tracker_fresh_context():
+    # A context that never saw a tracker or generator: both must still agree on the tag.
+    def run():
+        tracker, events = track('onboard')
+        list(progress_generator(['badge'], 'onboard'))
+        tracker.untrack()
+        return events
+
+    assert contextvars.Context().run(run) == [('start', 1), ('step', 1, 1), ('stop',)]
+
+
+def test_progress_tracker_separate_fresh_contexts():
+    tracker_context = contextvars.Context()
+    tracker, events = tracker_context.run(track, 'offboard')
+
+    contextvars.Context().run(lambda: list(progress_generator(['laptop'], 'offboard')))
+    assert events == []
+
+    tracker_context.run(tracker.untrack)
+
+
 def run_in_copied_context(func):
     contextvars.copy_context().run(func)
 

@@ -1,3 +1,4 @@
+import codecs
 import io
 import logging
 import sys
@@ -150,6 +151,14 @@ def test_set_logger_defaults_to_stderr(root_logger, monkeypatch):
     assert handler.stream is fake_stderr
 
 
+def test_set_logger_default_stderr_tty_is_colored(root_logger, monkeypatch):
+    monkeypatch.setattr(sys, 'stderr', TTYStream())
+    set_logger(logging.INFO)
+
+    (handler,) = added_handlers(root_logger)
+    assert type(handler.formatter) is ColoredStreamFormatter
+
+
 def test_set_logger_filters_below_level(root_logger):
     stream = io.StringIO()
     set_logger(logging.WARNING, stream)
@@ -176,6 +185,7 @@ def test_set_logger_with_file(root_logger, tmp_path, as_str):
     (file_handler,) = added_handlers(root_logger, logging.FileHandler)
     assert file_handler.level == logging.DEBUG
     assert type(file_handler.formatter) is BaseFormatter
+    assert codecs.lookup(file_handler.encoding).name == 'utf-8'  # not the locale's encoding
 
     logging.getLogger('clique.test').debug('to file — ünïcode')
     file_handler.flush()
@@ -225,6 +235,14 @@ def test_log_settings_adds_verbose_option():
     (option,) = [p for p in group.params if p.name == 'verbose']
     assert option.opts == ['-v', '--verbose']
     assert option.count is True
+
+
+def test_verbose_option_help(runner):
+    group = make_group(default_level=logging.WARNING, stream=io.StringIO())
+
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert '-v, --verbose  Increase log verbosity\n' in result.output
 
 
 def test_no_log_settings_no_verbose_option():

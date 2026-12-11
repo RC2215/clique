@@ -135,6 +135,19 @@ def test_send_message(runner, kwargs, expected):
     assert result.output == expected
 
 
+def test_send_message_key_without_templates(runner):
+    group = make_group()
+
+    @group.command()
+    @pass_leader
+    def announce(leader):
+        leader.send_message(key='greet')
+
+    result = runner.invoke(group, ['announce'])
+    assert result.exit_code == 0, result.output
+    assert result.output == ''
+
+
 def test_send_message_text_and_key(runner):
     group = make_group(message_templates={'greet': 'Hello'})
 

@@ -275,3 +275,25 @@ def test_resolve_command_resilient_parsing(group, args, expected_name, found):
     assert cmd_name == expected_name
     assert (cmd is status) is found
     assert remaining == []
+
+
+def test_command_list_section(runner, group, report):
+    group.add_command(report, aliases=['stat', 'st'])
+
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert 'Commands:\n  report (st, stat)  Summarize the week\n' in result.output
+
+
+def test_hidden_command_sorted_first(runner, group, report):
+    @click.command(hidden=True)
+    def archive():
+        pass
+
+    group.add_command(archive)
+    group.add_command(report)
+
+    result = runner.invoke(group, ['--help'])
+    assert result.exit_code == 0
+    assert 'archive' not in result.output
+    assert 'Commands:\n  report  Summarize the week\n' in result.output
