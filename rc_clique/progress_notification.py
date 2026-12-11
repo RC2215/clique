@@ -144,7 +144,7 @@ def progress_generator(iterable: Iterable[T_co], label: str) -> Generator[T_co, 
     progress_notifier.notify_start()
     try:
         for item in iterable:
-            yield item
             progress_notifier.notify_step()
+            yield item
     finally:
         progress_notifier.notify_stop()
