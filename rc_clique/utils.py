@@ -11,6 +11,8 @@ from .leader import Leader
 
 P = ParamSpec('P')
 R = TypeVar('R')
+L = TypeVar('L', bound=Leader)
+C = TypeVar('C', bound=Command)
 
 _COMMAND_ATTR_NAMES: Final[frozenset[str]] = frozenset(
     (
@@ -38,7 +40,7 @@ def _find_leader(ctx: Context | None) -> Leader | None:
     return None
 
 
-def pass_leader(func: Callable[Concatenate[Leader, P], R]) -> Callable[P, R]:
+def pass_leader(func: Callable[Concatenate[L, P], R]) -> Callable[P, R]:
     """
     Inject the current Leader instance into the decorated callback, as the first positional argument.
     """
@@ -53,11 +55,11 @@ def pass_leader(func: Callable[Concatenate[Leader, P], R]) -> Callable[P, R]:
     return new_func
 
 
-def _partial(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Callable[..., Any]:
+def _partial(func: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Callable[..., Any]:
     return update_wrapper(partial(func, *args, **kwargs), func)
 
 
-def clone_command(cmd: Command, name: str, overrides: dict[str, Any], **attrs: Any) -> Command:
+def clone_command(cmd: C, name: str, overrides: dict[str, Any], **attrs: Any) -> C:
     """
     Create a new command based on an existing one, with predefined parameter values.
     Note: Overridden parameters are removed and bound directly to the command callback.
@@ -72,14 +74,14 @@ def clone_command(cmd: Command, name: str, overrides: dict[str, Any], **attrs: A
     if isinstance(cmd, Group):
         raise CliqueException(f'Groups are not supported: {cmd}')
 
-    if unknown_params := (set(overrides) - {param.name for param in cmd.params}):
-        raise CliqueException(f'Unknown parameters for {cmd}: {", ".join(unknown_params)}')
+    if unknown_params := (set(overrides) - {param.name for param in cmd.params if param.expose_value}):
+        raise CliqueException(f'Unknown parameters for {cmd}: {", ".join(sorted(unknown_params))}')
     if unknown_attrs := (set(attrs) - _COMMAND_ATTR_NAMES):
-        raise CliqueException(f'Unknown attributes for {cmd}: {", ".join(unknown_attrs)}')
+        raise CliqueException(f'Unknown attributes for {cmd}: {", ".join(sorted(unknown_attrs))}')
 
     name = name.lower().replace('_', '-')
     params = [copy(param) for param in cmd.params if param.name not in overrides]
     callback = _partial(cmd.callback, **overrides) if cmd.callback is not None else None
-    attrs = {name: getattr(cmd, name) for name in _COMMAND_ATTR_NAMES} | attrs
+    attrs = {attr: getattr(cmd, attr) for attr in _COMMAND_ATTR_NAMES} | attrs
 
     return cmd.__class__(name=name, params=params, callback=callback, **attrs)

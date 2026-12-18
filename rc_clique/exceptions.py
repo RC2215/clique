@@ -7,3 +7,7 @@ class CliqueException(ClickException):
 
 class LeaderException(CliqueException):
     pass
+
+
+class ProgressWarning(RuntimeWarning):
+    pass

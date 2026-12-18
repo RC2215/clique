@@ -1,4 +1,6 @@
-from collections.abc import Callable, Iterator
+import sys
+import warnings
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
 from string import Template
@@ -9,7 +11,7 @@ from click import Context, get_current_context
 from click import progressbar as progressbar_factory
 
 from ._typing import ProgressBar
-from .exceptions import LeaderException
+from .exceptions import LeaderException, ProgressWarning
 from .progress_notification import ProgressTracker
 
 
@@ -44,7 +46,7 @@ class Leader:
         assert self.ctx
         setattr(self.ctx, self._progressbar_attr_name, progressbar)
 
-    def invoke(self, group_invoke: Callable[[Context], Any], *args: Any, **kwargs: Any) -> Any:
+    def invoke(self, group_invoke: Callable[[Context], Any], *args: Any, **kwargs: Any) -> Any:  # noqa: ARG002
         """
         Run the invocation of the group managed by this leader.
 
@@ -66,7 +68,7 @@ class Leader:
         click.secho(*args, **kwargs)
 
     def send_message(
-        self, text: str | None = None, key: str | None = None, values: dict[str, str] | None = None, **kwargs: Any
+        self, text: str | None = None, key: str | None = None, values: Mapping[str, object] | None = None, **kwargs: Any
     ) -> None:
         """
         Echo a message to the user, given either as raw text or as a template key.
@@ -89,28 +91,33 @@ class Leader:
 
     def _start_progressbar(self, label: str, length: int) -> None:
         if self.ctx_progressbar is not None:
-            raise LeaderException('Cannot raise several progress bars simultaneously')
+            warnings.warn(f'Cannot raise several progress bars simultaneously (label {label!r})', ProgressWarning)
+            return
 
-        self.ctx_progressbar = self._progressbar_factory(label=label, length=length)
-        self.ctx_progressbar.__enter__()  # pylint: disable=unnecessary-dunder-call
+        progressbar = self._progressbar_factory(label=label, length=length, file=sys.stderr)
+        self.ctx_progressbar = progressbar
+        progressbar.__enter__()
 
-    def _update_progressbar(self, step: int, position: int) -> None:
-        if self.ctx_progressbar is None:
-            raise LeaderException('Cannot find ProgressBar object for updating')
+    def _update_progressbar(self, label: str, step: int, position: int) -> None:
+        if (progressbar := self.ctx_progressbar) is None:
+            warnings.warn(f'Cannot find ProgressBar object for updating (label {label!r})', ProgressWarning)
+            return
 
-        self.ctx_progressbar.update(step, position)
+        progressbar.update(step, position)
 
-    def _end_progressbar(self) -> None:
-        if self.ctx_progressbar is None:
-            raise LeaderException('Cannot find ProgressBar object for stopping')
+    def _end_progressbar(self, label: str) -> None:
+        if (progressbar := self.ctx_progressbar) is None:
+            warnings.warn(f'Cannot find ProgressBar object for stopping (label {label!r})', ProgressWarning)
+            return
 
-        self.ctx_progressbar.__exit__(None, None, None)
+        progressbar.__exit__(None, None, None)
         self.ctx_progressbar = None
 
     @contextmanager
     def progress_notification(self, label: str) -> Iterator[None]:
         """
         Display a progress bar for a task that reports its progress under the given label.
+        Note: Nested progress bars are not supported.
 
         :param label: String identifier provided to the desired :func:`progress_generator`.
         """
@@ -121,11 +128,11 @@ class Leader:
 
         progress_tracker = ProgressTracker(label)
         progress_tracker.track_start(callback=partial(self._start_progressbar, label=label))
-        progress_tracker.track_step(callback=self._update_progressbar)
-        progress_tracker.track_stop(callback=self._end_progressbar)
+        progress_tracker.track_step(callback=partial(self._update_progressbar, label=label))
+        progress_tracker.track_stop(callback=partial(self._end_progressbar, label=label))
         try:
             yield
         finally:
             progress_tracker.untrack()
             if self.ctx_progressbar is not None:
-                self._end_progressbar()
+                self._end_progressbar(label)

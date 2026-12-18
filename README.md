@@ -29,7 +29,7 @@ including progress tracking and message formatting.
 - **Command Reuse:** `clone_command` reuses command definitions across groups with preset parameters.
 - **Flexible Registration:** `add_command` supports command aliases and custom help text within the group.
 - **Leader Orchestration:** The `Leader` customizes each group's behavior, messaging, and progress notifications.
-- **Configurable Logging:** `log_settings` enables colorized logging and automatic `-v` verbosity support.
+- **Configurable Logging:** `log_settings` on a group enables colorized logging and a verbosity option.
 
 ## Requirements
 
@@ -73,7 +73,7 @@ TEMPLATES: Final[dict[str, str]] = {'task_completed': '$time. Everything you nee
 
 def get_package() -> str:
     _logger.debug('Run with -v to see this message...')
-    for _ in progress_generator(range(2215), 'package_implementation'):
+    for _ in progress_generator(range(2215), 'example.package_implementation'):
         sleep(0.0001)
     return 'Clique'
 
@@ -85,7 +85,7 @@ def command(leader: Leader, question: str) -> None:
     """
     Answer some of your questions about Clique
     """
-    with leader.progress_notification('package_implementation'):
+    with leader.progress_notification('example.package_implementation'):
         package = get_package()
     leader.send_message(key='task_completed', values={'time': 'Now'})
 
