@@ -33,14 +33,18 @@ classifiers = [
 ruff = "^0.15.13"
 mypy = "^2.1.0"
 pytest = "^9.0.3"
+pytest-cov = "^7.1.0"
 
 [tool.ruff]
 line-length = 120
 show-fixes = true
 
 [tool.ruff.lint]
-select = ["B", "E", "F", "I", "UP", "W", "ICN"]
-ignore = ["B028"]
+select = ["B", "E", "F", "I", "UP", "W", "ICN", "PT", "SIM", "C4", "PERF", "ARG", "RUF", "PLW"]
+ignore = ["SIM117", "PERF402", "B028"]
+
+[tool.ruff.lint.flake8-pytest-style]
+parametrize-names-type = "csv"
 
 [tool.ruff.format]
 quote-style = "single"
@@ -49,6 +53,17 @@ quote-style = "single"
 python_version = "3.10"
 files = ["rc_clique"]
 strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["rc_clique"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
 
 [build-system]
 requires = ["poetry-core"]
