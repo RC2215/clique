@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from os import PathLike
 from types import TracebackType
 from typing import Protocol, TextIO, TypedDict, TypeVar, runtime_checkable
@@ -31,3 +31,4 @@ class LogSettings(TypedDict, total=False):
     default_level: int
     stream: TextIO
     file_path: str | PathLike[str]
+    option_names: Sequence[str]

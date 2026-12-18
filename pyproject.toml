@@ -32,6 +32,7 @@ classifiers = [
 ruff = "^0.15.13"
 mypy = "^2.1.0"
 pytest = "^9.0.3"
+pytest-cov = "^7.1.0"
 
 [tool.ruff]
 target-version = "py310"
@@ -39,7 +40,14 @@ line-length = 120
 show-fixes = true
 
 [tool.ruff.lint]
-select = ["B", "E", "F", "I", "UP", "W", "ICN"]
+select = ["B", "E", "F", "I", "UP", "W", "ICN", "PT", "SIM", "C4", "PERF", "ARG", "RUF", "PLW"]
+ignore = ["SIM117", "PERF402"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLC2701"]
+
+[tool.ruff.lint.flake8-pytest-style]
+parametrize-names-type = "csv"
 
 [tool.ruff.format]
 quote-style = "single"
@@ -50,6 +58,17 @@ files = ["rc_clique"]
 strict = true
 show_error_codes = true
 disallow_subclassing_any = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["rc_clique"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
 
 [build-system]
 requires = ["poetry-core"]

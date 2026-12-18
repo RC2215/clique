@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
@@ -44,7 +45,7 @@ class Leader:
         assert self.ctx
         setattr(self.ctx, self._progressbar_attr_name, progressbar)
 
-    def invoke(self, group_invoke: Callable[[Context], Any], *args: Any, **kwargs: Any) -> Any:
+    def invoke(self, group_invoke: Callable[[Context], Any], *args: Any, **kwargs: Any) -> Any:  # noqa: ARG002
         """
         Run the invocation of the group managed by this leader.
 
@@ -91,7 +92,7 @@ class Leader:
         if self.ctx_progressbar is not None:
             raise LeaderException('Cannot raise several progress bars simultaneously')
 
-        self.ctx_progressbar = self._progressbar_factory(label=label, length=length)
+        self.ctx_progressbar = self._progressbar_factory(label=label, length=length, file=sys.stderr)
         self.ctx_progressbar.__enter__()  # pylint: disable=unnecessary-dunder-call
 
     def _update_progressbar(self, step: int, position: int) -> None:

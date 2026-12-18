@@ -29,7 +29,7 @@ including progress tracking and message formatting.
 - **Command Reuse:** `clone_command` reuses command definitions across groups with preset parameters.
 - **Flexible Registration:** `add_command` supports command aliases and custom help text within the group.
 - **Leader Orchestration:** The `Leader` customizes each group's behavior, messaging, and progress notifications.
-- **Configurable Logging:** `log_settings` enables colorized logging and automatic `-v` verbosity support.
+- **Configurable Logging:** Top-level `log_settings` enables colorized logging and a verbosity option.
 
 ## Requirements
 

@@ -29,11 +29,14 @@ class CliqueGroup(Group):
     :param commands: Dictionary or list of :class:`Command` objects.
     :param leader_class: :class:`Leader` class name that manages this group.
     :param message_templates: Dictionary mapping a string key to a string template, passing to the :class:`Leader`.
-    :param log_settings: Dictionary for setting a logger. Keys: default_level (Required), stream, file_path.
+    :param log_settings: Dictionary for setting a logger.
+                         Keys: default_level (Required), stream, file_path, option_names.
+                         Note: Configures the root logger, intended for the top-level group only.
     :param attrs: Additional keyword attributes overriding attributes of :class:`Group`.
     """
 
     callback: Callable[..., Any] | None
+    group_class = type
 
     def __init__(
         self,
@@ -47,6 +50,10 @@ class CliqueGroup(Group):
         if not isinstance(leader_class, type) or not issubclass(leader_class, Leader):
             raise CliqueException(f'{leader_class=} must be a subclass of {Leader}')
         self._leader = leader_class(message_templates)
+        if conflicting_attrs := (set(attrs) & set(self._leader.attrs)):
+            raise CliqueException(
+                f'Conflicting attributes with {leader_class.__name__}: {", ".join(sorted(conflicting_attrs))}'
+            )
 
         self._aliases: dict[str, str] = {}
         self._commands_names: dict[str, list[str]] = {}
@@ -64,21 +71,23 @@ class CliqueGroup(Group):
         default_level: int | None = None,
         stream: TextIO | None = None,
         file_path: str | PathLike[str] | None = None,
+        option_names: Sequence[str] = ('-v', '--verbose'),
     ) -> None:
         if default_level is None or self.callback is None:
             raise CliqueException('Missing default level or group callback for logger setting')
 
         def wrapper(callback: Callable[P, R]) -> Callable[Concatenate[int, P], R]:
             @wraps(callback)
-            def callback_wrapper(verbose: int, *args: P.args, **kwargs: P.kwargs) -> R:
-                verbosity = verbose * 10
+            def callback_wrapper(clique_verbose: int, *args: P.args, **kwargs: P.kwargs) -> R:
+                verbosity = clique_verbose * 10
                 level = max(default_level - verbosity, logging.NOTSET)
                 set_logger(level, stream, file_path)
                 return callback(*args, **kwargs)
 
             return cast(Callable[Concatenate[int, P], R], callback_wrapper)
 
-        self.params.append(Option(['-v', '--verbose'], count=True, default=0, help='Increase log verbosity'))
+        verbose_option = Option([*option_names, 'clique_verbose'], count=True, default=0, help='Increase log verbosity')
+        self.params.append(verbose_option)
         self.callback = wrapper(self.callback)
 
     def add_command(
@@ -108,7 +117,7 @@ class CliqueGroup(Group):
         if help_text is not None:
             self._commands_help[name] = help_text
 
-        self._aliases.update({alias: name for alias in aliases})
+        self._aliases.update(dict.fromkeys(aliases, name))
         self._commands_names[name] = sorted(aliases)
 
     def get_command(self, ctx: Context, cmd_name: str) -> Command | None:
@@ -137,12 +146,12 @@ class CliqueGroup(Group):
                 if (cmd_help := self._commands_help.get(subcommand)) is None:
                     cmd_help = cmd.get_short_help_str(limit)
                 if aliases := self._commands_names.get(subcommand):
-                    subcommand = f'{subcommand} ({", ".join(aliases)})'
+                    subcommand = f'{subcommand} ({", ".join(aliases)})'  # noqa: PLW2901
                 rows.append((subcommand, cmd_help))
 
             if rows:
                 with formatter.section(_('Commands')):
                     formatter.write_dl(rows)
 
-    def invoke(self, ctx: Context) -> Any:
+    def invoke(self, ctx: Context) -> Any:  # noqa: ARG002
         return self._leader.invoke(group_invoke=super().invoke)

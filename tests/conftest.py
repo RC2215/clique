@@ -5,12 +5,12 @@ from click.testing import CliRunner
 from rc_clique import CliqueGroup
 
 
-@pytest.fixture(scope='function')
+@pytest.fixture
 def runner():
     return CliRunner()
 
 
-@pytest.fixture(scope='function')
+@pytest.fixture
 def group():
     @click.group(cls=CliqueGroup)
     def group():

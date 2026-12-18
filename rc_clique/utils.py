@@ -73,9 +73,9 @@ def clone_command(cmd: Command, name: str, overrides: dict[str, Any], **attrs: A
         raise CliqueException(f'Groups are not supported: {cmd}')
 
     if unknown_params := (set(overrides) - {param.name for param in cmd.params}):
-        raise CliqueException(f'Unknown parameters for {cmd}: {", ".join(unknown_params)}')
+        raise CliqueException(f'Unknown parameters for {cmd}: {", ".join(sorted(unknown_params))}')
     if unknown_attrs := (set(attrs) - _COMMAND_ATTR_NAMES):
-        raise CliqueException(f'Unknown attributes for {cmd}: {", ".join(unknown_attrs)}')
+        raise CliqueException(f'Unknown attributes for {cmd}: {", ".join(sorted(unknown_attrs))}')
 
     name = name.lower().replace('_', '-')
     params = [copy(param) for param in cmd.params if param.name not in overrides]
