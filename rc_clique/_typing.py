@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from os import PathLike
 from types import TracebackType
 from typing import Protocol, TextIO, TypedDict, TypeVar, runtime_checkable
@@ -29,5 +29,6 @@ class ProgressBar(Protocol[T]):
 
 class LogSettings(TypedDict, total=False):
     default_level: int
-    stream: TextIO
-    file_path: str | PathLike[str]
+    stream: TextIO | None
+    file_path: str | PathLike[str] | None
+    option_names: Sequence[str] | None

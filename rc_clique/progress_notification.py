@@ -7,15 +7,16 @@ entangling the core business logic with reporting components.
 
 Tasks emit signals through :class:`ProgressNotifier`,
 while observers subscribe using :class:`ProgressTracker`.
-This separation keeps execution code isolated from presentation and monitoring layers.
+This separation keeps the task's code independent of presentation and monitoring layers.
 
 Typical use cases include:
 - Integrating external progress UIs (e.g. Click progress bars) outside the execution flow.
-- Enabling passive progress monitoring with no execution impact when unobserved.
+- Enabling passive progress monitoring with negligible overhead when unobserved.
 
 Progress signals are emitted through a signal namespace and include ``start``, ``step``, and ``stop`` notifications.
-Each signal is tagged with a context variable UUID and a user-defined label to support concurrent execution.
-The label must be unique through the codebase and be consistently used by both the emitter and all registered listeners.
+Each signal is tagged with a user-defined label and a UUID stored in a context variable.
+The UUID separates unrelated contexts, but concurrent asyncio tasks may share it and should use distinct labels.
+The same label must be used by both the emitter and its listeners, and should be unique within the codebase.
 
 Classes:
     ProgressNotifier: Provides methods to notify the progress in a labeled task.
@@ -30,15 +31,13 @@ import uuid
 from collections.abc import Callable, Generator, Iterable
 from contextvars import ContextVar
 from functools import partialmethod, wraps
-from typing import Any, Final, TypeVar
+from typing import Any, Final
 
 from blinker import NamedSignal, Namespace
 
-from ._typing import SizedIterable
+from ._typing import SizedIterable, T_co
 
 _logger = logging.getLogger(__name__)
-
-T_co = TypeVar('T_co', covariant=True)
 
 
 _progress = Namespace()
@@ -109,6 +108,7 @@ class ProgressTracker:
 
     def __init__(self, label: str) -> None:
         self._tag = _tag_translator(label)
+        self._receivers: list[tuple[NamedSignal, Callable[..., Any]]] = []
 
     def _track(self, callback: Callable[..., Any], *, signal: NamedSignal) -> None:
         @wraps(callback)
@@ -116,15 +116,16 @@ class ProgressTracker:
             return callback(*args, **kwargs)
 
         signal.connect(_callback, self._tag, weak=False)
+        self._receivers.append((signal, _callback))
 
     track_start = partialmethod(_track, signal=_progress_start)
     track_step = partialmethod(_track, signal=_progress_step)
     track_stop = partialmethod(_track, signal=_progress_stop)
 
     def untrack(self) -> None:
-        for progress_signal in _progress.values():
-            for receiver in list(progress_signal.receivers_for(self._tag)):
-                progress_signal.disconnect(receiver, self._tag)
+        for signal, receiver in self._receivers:
+            signal.disconnect(receiver)
+        self._receivers.clear()
 
 
 def progress_generator(iterable: Iterable[T_co], label: str) -> Generator[T_co, None, None]:

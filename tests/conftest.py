@@ -2,6 +2,6 @@ import pytest
 from click.testing import CliRunner
 
 
-@pytest.fixture(scope='function')
-def runner(request):
+@pytest.fixture
+def runner():
     return CliRunner()

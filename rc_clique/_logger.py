@@ -3,6 +3,10 @@ import sys
 from os import PathLike
 from typing import Any, ClassVar, TextIO
 
+from click import FileError
+
+_handlers: list[logging.Handler] = []
+
 
 def isatty(stream: TextIO) -> bool:
     try:
@@ -44,7 +48,8 @@ class ColoredStreamFormatter(BaseFormatter):
 def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLike[str] | None = None) -> None:
     """
     Configure the root logger for the entire application.
-    Note: This function is intended to be called once at the application's entry point.
+    Note: This function is intended to be called at the application's entry point.
+          Repeated calls replace the handlers added by the previous call.
 
     :param level: Logging level applied to the logger and all handlers.
     :param stream: Text stream for console logging. Defaults to ``sys.stderr``.
@@ -53,14 +58,26 @@ def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLi
     logger = logging.getLogger()
     logger.setLevel(level)
 
+    for existing_handler in _handlers:
+        logger.removeHandler(existing_handler)
+        existing_handler.close()
+    _handlers.clear()
+
     stream = stream if stream is not None else sys.stderr
     handler = logging.StreamHandler(stream)
     handler.setLevel(level)
     handler.setFormatter(ColoredStreamFormatter() if isatty(stream) else BaseFormatter())
+
     logger.addHandler(handler)
+    _handlers.append(handler)
 
     if file_path:
-        file_handler = logging.FileHandler(file_path, encoding='utf-8')
+        try:
+            file_handler = logging.FileHandler(file_path, encoding='utf-8')
+        except OSError as e:
+            raise FileError(str(file_path), hint=e.strerror) from e
         file_handler.setLevel(level)
         file_handler.setFormatter(BaseFormatter())
+
         logger.addHandler(file_handler)
+        _handlers.append(file_handler)
