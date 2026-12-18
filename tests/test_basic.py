@@ -1,7 +1,7 @@
 import click
 import pytest
 
-from rc_clique import CliqueException, CliqueGroup, Leader
+from rc_clique import CliqueException, CliqueGroup, Leader, pass_leader
 
 
 class CustomGroup(CliqueGroup):
@@ -58,6 +58,28 @@ def test_group_invoke_via_leader(runner):
     result = runner.invoke(group, ['recognize'])
     assert result.exit_code == 0
     assert result.output == 'I am the leader\nTeamwork\nWell done!\n'
+
+
+def test_group_invoke_given_context(capsys):
+    @click.group(cls=CliqueGroup)
+    @click.option('--team')
+    def group(team):
+        click.echo(f'Team: {team}')
+
+    @group.command()
+    @pass_leader
+    def approve(leader):
+        leader.send_message('Approved')
+
+    ctx = group.make_context('group', ['--team', 'ops', 'approve'])
+    group.invoke(ctx)
+    assert capsys.readouterr().out == 'Team: ops\nApproved\n'
+
+    ctx = group.make_context('group', ['--team', 'ops', 'approve'])
+    other_ctx = group.make_context('group', ['--team', 'qa', 'approve'])
+    with other_ctx:
+        group.invoke(ctx)
+    assert capsys.readouterr().out == 'Team: ops\nApproved\n'
 
 
 def test_commands_mapping(runner):

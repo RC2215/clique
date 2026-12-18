@@ -109,6 +109,7 @@ class ProgressTracker:
 
     def __init__(self, label: str) -> None:
         self._tag = _tag_translator(label)
+        self._receivers: list[tuple[NamedSignal, Callable[..., Any]]] = []
 
     def _track(self, callback: Callable[..., Any], *, signal: NamedSignal) -> None:
         @wraps(callback)
@@ -116,15 +117,16 @@ class ProgressTracker:
             return callback(*args, **kwargs)
 
         signal.connect(_callback, self._tag, weak=False)
+        self._receivers.append((signal, _callback))
 
     track_start = partialmethod(_track, signal=_progress_start)
     track_step = partialmethod(_track, signal=_progress_step)
     track_stop = partialmethod(_track, signal=_progress_stop)
 
     def untrack(self) -> None:
-        for progress_signal in _progress.values():
-            for receiver in list(progress_signal.receivers_for(self._tag)):
-                progress_signal.disconnect(receiver, self._tag)
+        for signal, receiver in self._receivers:
+            signal.disconnect(receiver)
+        self._receivers.clear()
 
 
 def progress_generator(iterable: Iterable[T_co], label: str) -> Generator[T_co, None, None]:

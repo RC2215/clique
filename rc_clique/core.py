@@ -153,5 +153,6 @@ class CliqueGroup(Group):
                 with formatter.section(_('Commands')):
                     formatter.write_dl(rows)
 
-    def invoke(self, ctx: Context) -> Any:  # noqa: ARG002
-        return self._leader.invoke(group_invoke=super().invoke)
+    def invoke(self, ctx: Context) -> Any:
+        with ctx.scope(cleanup=False):
+            return self._leader.invoke(group_invoke=super().invoke)

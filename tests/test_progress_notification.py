@@ -167,7 +167,6 @@ def test_progress_tracker_copied_context(track):
 
 
 def test_progress_tracker_fresh_context(track):
-    # A context that never saw a tracker or generator: both must still agree on the tag.
     def run():
         events = track('onboard')
         list(progress_generator(['badge'], 'onboard'))
@@ -177,13 +176,17 @@ def test_progress_tracker_fresh_context(track):
 
 
 def test_progress_tracker_untrack(track):
-    events = track('resign')
     other_events = track('resign')
+    events = []
+    tracker = ProgressTracker('resign')
+    tracker.track_start(lambda length: events.append(('start', length)))
+    tracker.track_step(lambda step, position: events.append(('step', step, position)))
+    tracker.track_stop(lambda: events.append(('stop',)))
 
-    ProgressTracker('resign').untrack()
+    tracker.untrack()
     list(progress_generator(['notice', 'handover'], 'resign'))
     assert events == []
-    assert other_events == []
+    assert other_events == [('start', 2), ('step', 1, 1), ('step', 1, 2), ('stop',)]
 
 
 def test_progress_tracker_untrack_other_context(track):
