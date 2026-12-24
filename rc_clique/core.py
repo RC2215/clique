@@ -3,9 +3,9 @@ from collections.abc import Callable, MutableMapping, Sequence
 from functools import wraps
 from gettext import gettext as _
 from os import PathLike
-from typing import Any, Concatenate, ParamSpec, TextIO, TypeVar, cast, overload
+from typing import Any, ParamSpec, TextIO, TypeVar, overload
 
-from click import Command, Context, Group, HelpFormatter, Option
+from click import Command, Context, Group, HelpFormatter, Option, Parameter, get_current_context
 
 from ._logger import set_logger
 from ._typing import LogSettings
@@ -18,6 +18,9 @@ _logger = logging.getLogger(__name__)
 P = ParamSpec('P')
 R = TypeVar('R')
 G = TypeVar('G', bound=Group)
+
+_VERBOSITY_KEY = f'{__name__}.verbosity'
+_LOGGING_GROUP_KEY = f'{__name__}.logging_group'
 
 
 class CliqueGroup(Group):
@@ -32,7 +35,8 @@ class CliqueGroup(Group):
     :param message_templates: Dictionary mapping a string key to a string template, passing to the :class:`Leader`.
     :param log_settings: Dictionary for setting a logger.
                          Keys: default_level (Required), stream, file_path, option_names.
-                         Note: Configures the root logger, intended for the top-level group only.
+                         Note: Configures the root logger.
+                               Only one group with log settings may run in a single invocation.
     :param attrs: Additional keyword attributes overriding attributes of :class:`Group`.
     """
 
@@ -80,17 +84,32 @@ class CliqueGroup(Group):
         elif isinstance(option_names, str):
             option_names = (option_names,)
 
-        def wrapper(callback: Callable[P, R]) -> Callable[Concatenate[int, P], R]:
+        def wrapper(callback: Callable[P, R]) -> Callable[P, R]:
             @wraps(callback)
-            def callback_wrapper(clique_verbose: int, *args: P.args, **kwargs: P.kwargs) -> R:
-                verbosity = clique_verbose * 10
+            def callback_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+                ctx = get_current_context()
+                group = ctx.command
+                logging_group = ctx.meta.setdefault(_LOGGING_GROUP_KEY, group)
+                if logging_group is not group:
+                    raise CliqueException(f'Log settings of {group.name!r} conflict with {logging_group.name!r}')
+
+                verbosity = ctx.meta.get(_VERBOSITY_KEY, 0) * 10
                 level = max(default_level - verbosity, logging.NOTSET)
                 set_logger(level, stream, file_path)
                 return callback(*args, **kwargs)
 
-            return cast(Callable[Concatenate[int, P], R], callback_wrapper)
+            return callback_wrapper
 
-        verbose_option = Option([*option_names, 'clique_verbose'], count=True, default=0, help='Increase log verbosity')
+        def store_verbosity(ctx: Context, _param: Parameter, value: int) -> None:
+            ctx.meta[_VERBOSITY_KEY] = value
+
+        verbose_option = Option(
+            [*option_names, 'clique_verbose'],
+            count=True,
+            expose_value=False,
+            callback=store_verbosity,
+            help='Increase log verbosity',
+        )
         self.params = [*self.params, verbose_option]
         self.callback = wrapper(self.callback)
 
