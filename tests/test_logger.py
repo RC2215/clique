@@ -340,3 +340,60 @@ def test_log_settings_with_pass_context_and_pass_leader(runner, root_logger, str
     result = runner.invoke(group, ['-v', '--hours', '12-15', 'lunch'])
     assert result.exit_code == 0
     assert result.output == f'Leader group 12-15 {logging.DEBUG}\n'
+
+
+def test_log_settings_result_callback(runner, stream):
+    @click.group(cls=CliqueGroup, log_settings={'default_level': logging.WARNING, 'stream': stream})
+    @click.option('--team')
+    def group(team):
+        pass
+
+    @group.result_callback()
+    def report(summary, team):
+        click.echo(f'{team}: {summary}')
+
+    @group.command()
+    def summarize():
+        return 'on track'
+
+    result = runner.invoke(group, ['-v', '--team', 'platform', 'summarize'])
+    assert result.exit_code == 0
+    assert result.output == 'platform: on track\n'
+
+
+def test_log_settings_nested_groups_conflict(runner, stream):
+    settings = {'default_level': logging.WARNING, 'stream': stream}
+
+    @click.group(cls=CliqueGroup, log_settings=settings)
+    def company():
+        pass
+
+    @company.group(cls=CliqueGroup, log_settings=settings)
+    def department():
+        pass
+
+    @department.command()
+    def hire():
+        pass
+
+    result = runner.invoke(company, ['department', 'hire'])
+    assert result.exit_code == 1
+    assert result.output == "Error: Log settings of 'department' conflict with 'company'\n"
+
+
+def test_log_settings_group_invoked_again(runner, root_logger, stream):
+    settings = {'default_level': logging.WARNING, 'stream': stream}
+
+    @click.group(cls=CliqueGroup, invoke_without_command=True, log_settings=settings)
+    def project():
+        click.echo(f'Project status {root_logger.level}')
+
+    @project.command()
+    @click.pass_context
+    def deliver(ctx):
+        click.echo('Delivered')
+        ctx.invoke(project)
+
+    result = runner.invoke(project, ['-v', 'deliver'])
+    assert result.exit_code == 0
+    assert result.output == f'Project status {logging.INFO}\nDelivered\nProject status {logging.INFO}\n'
