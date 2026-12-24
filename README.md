@@ -1,4 +1,4 @@
-<div align="center"><img src="https://raw.githubusercontent.com/RC2215/clique/main/docs/_static/clique_logo.png" alt="Clique Logo"/></div>
+<div align="center"><img src="https://raw.githubusercontent.com/RC2215/clique/main/docs/_static/clique_logo_2x.png" alt="Clique Logo" width="640"/></div>
 
 # Clique
 > An exclusive group. A winning leader.
