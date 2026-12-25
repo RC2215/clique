@@ -41,6 +41,18 @@ including progress tracking and message formatting.
 
 The package is imported as `rc_clique`.
 
+### From PyPI
+
+**Using pip:**
+```bash
+pip install rc-clique
+```
+
+**Using Poetry:**
+```bash
+poetry add rc-clique
+```
+
 ### From GitHub
 
 **Using pip:**

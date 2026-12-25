@@ -18,6 +18,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/RC2215/clique"
 Issues = "https://github.com/RC2215/clique/issues"
+Changelog = "https://github.com/RC2215/clique/blob/main/CHANGELOG.md"
 
 [tool.poetry]
 classifiers = [
