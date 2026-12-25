@@ -64,6 +64,7 @@ def clone_command(cmd: C, name: str, overrides: dict[str, Any], **attrs: Any) ->
     Create a new command based on an existing one, with predefined parameter values.
     Note: Overridden parameters are removed and bound directly to the command callback.
           Consequently, any special handling associated with those parameters no longer applies.
+          Attributes such as ``no_args_is_help`` are inherited, pass them explicitly to change them.
 
     :param name: Name of the new command, underscores are replaced with hyphens.
     :param cmd: Base Click command instance to inherit from.

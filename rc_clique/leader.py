@@ -2,13 +2,14 @@ import sys
 import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from functools import partial
+from functools import partial, wraps
 from string import Template
 from typing import Any
 
 import click
 from click import Context, get_current_context
 from click import progressbar as progressbar_factory
+from click.globals import pop_context, push_context
 
 from ._typing import ProgressBar
 from .exceptions import LeaderException, ProgressWarning
@@ -118,18 +119,31 @@ class Leader:
         """
         Display a progress bar for a task that reports its progress under the given label.
         Note: Nested progress bars are not supported.
+              Only one progress bar can be active per command invocation, including across asyncio tasks.
 
         :param label: String identifier provided to the desired :func:`progress_generator`.
         """
-        if not self.ctx:
+        if not (ctx := self.ctx):
             raise LeaderException('No active Context found for progress notification')
         if self.ctx_progressbar is not None:
             raise LeaderException('Cannot start a progress notification while a progress bar is active')
 
+        def in_context(callback: Callable[..., None]) -> Callable[..., None]:
+            # The current Click context is thread-local, but the task may report from another thread.
+            @wraps(callback)
+            def wrapper(*args: Any, **kwargs: Any) -> None:
+                push_context(ctx)
+                try:
+                    callback(*args, **kwargs)
+                finally:
+                    pop_context()
+
+            return wrapper
+
         progress_tracker = ProgressTracker(label)
-        progress_tracker.track_start(callback=partial(self._start_progressbar, label=label))
-        progress_tracker.track_step(callback=partial(self._update_progressbar, label=label))
-        progress_tracker.track_stop(callback=partial(self._end_progressbar, label=label))
+        progress_tracker.track_start(callback=partial(in_context(self._start_progressbar), label=label))
+        progress_tracker.track_step(callback=partial(in_context(self._update_progressbar), label=label))
+        progress_tracker.track_stop(callback=partial(in_context(self._end_progressbar), label=label))
         try:
             yield
         finally:

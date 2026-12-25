@@ -14,7 +14,8 @@ Typical use cases include:
 - Enabling passive progress monitoring with no execution impact when unobserved.
 
 Progress signals are emitted through a signal namespace and include ``start``, ``step``, and ``stop`` notifications.
-Each signal is tagged with a context variable UUID and a user-defined label to support concurrent execution.
+Each signal is tagged with a context variable UUID and a user-defined label.
+Separate contexts are isolated from each other, but a copied context may share the same UUID.
 The label must be unique through the codebase and be consistently used by both the emitter and all registered listeners.
 A prefixed label (e.g. ``'mypkg.download'``) can help keep it unique.
 

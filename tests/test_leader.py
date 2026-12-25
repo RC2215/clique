@@ -1,4 +1,7 @@
+import asyncio
 import contextlib
+import contextvars
+import threading
 
 import click
 import pytest
@@ -387,3 +390,65 @@ def test_progress_notification_generator_started_before(runner, group):
     with pytest.warns(ProgressWarning, match='^Cannot find ProgressBar object for updating'):
         result = runner.invoke(group, ['inspect'])
     assert result.exit_code == 0
+
+
+def test_progress_notification_to_thread(runner, group):
+    @group.command()
+    @pass_leader
+    def inspect(leader):
+        async def inspect_tasks():
+            tasks = progress_generator(['q1', 'q2', 'q3'], 'inspect')
+            while task := await asyncio.to_thread(next, tasks, None):
+                leader.send_message(f'{task}: {leader.ctx_progressbar.pos}/{leader.ctx_progressbar.length}')
+
+        with leader.progress_notification('inspect'):
+            asyncio.run(inspect_tasks())
+            click.echo(leader.ctx_progressbar is None)
+
+    result = runner.invoke(group, ['inspect'])
+    assert result.exit_code == 0
+    assert result.stdout == 'q1: 0/3\nq2: 1/3\nq3: 2/3\nTrue\n'
+    assert result.stderr == 'inspect\n'
+
+
+def test_progress_notification_ignores_other_threads(runner, group):
+    @group.command()
+    @pass_leader
+    def inspect(leader):
+        with leader.progress_notification('inspect'):
+            for task in progress_generator(['q1', 'q2'], 'inspect'):
+                thread = threading.Thread(target=lambda: list(progress_generator(['q3'], 'inspect')))
+                thread.start()
+                thread.join()
+                leader.send_message(f'{task}: {leader.ctx_progressbar.pos}/{leader.ctx_progressbar.length}')
+
+    result = runner.invoke(group, ['inspect'])
+    assert result.exit_code == 0
+    assert result.stdout == 'q1: 0/2\nq2: 1/2\n'
+    assert result.stderr == 'inspect\n'
+
+
+def test_progress_notification_ignores_background_tasks(runner, group):
+    @group.command()
+    @pass_leader
+    def inspect(leader):
+        async def inspect_tasks():
+            with leader.progress_notification('inspect'):
+                for task in progress_generator(['q1', 'q2'], 'inspect'):
+                    await asyncio.sleep(0)
+                    leader.send_message(f'{task}: {leader.ctx_progressbar.pos}/{leader.ctx_progressbar.length}')
+
+        async def search_tasks():
+            for _ in progress_generator(['q3', 'q4', 'q5'], 'inspect'):
+                await asyncio.sleep(0)
+
+        async def run_tasks():
+            await asyncio.gather(inspect_tasks(), search_tasks())
+
+        asyncio.run(run_tasks())
+
+    # Tasks are isolated only if no progress was reported before they were created, as in a new process.
+    result = contextvars.Context().run(runner.invoke, group, ['inspect'])
+    assert result.exit_code == 0
+    assert result.stdout == 'q1: 0/2\nq2: 1/2\n'
+    assert result.stderr == 'inspect\n'
