@@ -1,14 +1,14 @@
-<div align="center"><img src="https://raw.githubusercontent.com/RC2215/clique/main/docs/_static/clique_logo_2x.png" alt="Clique Logo" width="640"/></div>
+<div align="center"><img src="https://raw.githubusercontent.com/RC2215/clique/main/docs/_static/clique_logo_2x.png" alt="Clique Logo" width="480"/></div>
 
 # Clique
 > An exclusive group. A winning leader.
 
-**Clique** is a modular extension for [Click](https://click.palletsprojects.com/), designed to enable seamless integration and
-provide practical features for advanced CLI development.
+**Clique** is a modular extension for [Click](https://click.palletsprojects.com/),
+designed for customizing how command groups run and adapting shared commands to each group.
 
 Clique follows the DRY (Don't Repeat Yourself) principle,
 allowing you to define a command once, clone it,
-and reuse it across multiple groups with granular control over its execution and output.
+and reuse it across multiple groups with control over its parameters and messages.
 At its core is the Leader architecture, which manages each group,
 including progress tracking and message formatting.
 
@@ -39,19 +39,17 @@ including progress tracking and message formatting.
 
 ## Installation
 
-The package is imported as `rc_clique`.
+```bash
+pip install rc-clique
+```
 
-### From GitHub
+Or install the latest version from GitHub:
 
-**Using pip:**
 ```bash
 pip install git+https://github.com/RC2215/clique.git
 ```
 
-**Using Poetry:**
-```bash
-poetry add git+https://github.com/RC2215/clique.git
-```
+The package is imported as `rc_clique`.
 
 ## Usage Example
 
