@@ -3,39 +3,24 @@
 # Clique
 > An exclusive group. A winning leader.
 
-**Clique** is a modular extension for [Click](https://click.palletsprojects.com/),
-designed for customizing how command groups run and adapting shared commands to each group.
+**Clique** is an extension for [Click](https://click.palletsprojects.com/),
+designed for sharing commands across groups and customizing their behavior.
 
-Clique follows the DRY (Don't Repeat Yourself) principle,
-allowing you to define a command once, clone it,
-and reuse it across multiple groups with control over its parameters and messages.
-At its core is the Leader architecture, which manages each group,
-including progress tracking and message formatting.
+Keep your CLI DRY: define a command once, then reuse it across groups with different messages or clone it with preset parameters.
+At its core is the `Leader`, which controls how a group runs, sends messages, and displays progress.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/RC2215/clique/blob/main/LICENSE)
 
-## Table of Contents
-
-- [Key Features](#key-features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Usage Example](#usage-example)
-- [License](#license)
-
 ## Key Features
 
-- **Decoupled Progress Reporting:** Label-based progress updates enable selective CLI monitoring.
-- **Command Reuse:** `clone_command` reuses command definitions across groups with preset parameters.
-- **Flexible Registration:** `add_command` supports command aliases and custom help text within the group.
+Each feature can be adopted independently:
+
 - **Leader Orchestration:** The `Leader` customizes each group's behavior, messaging, and progress notifications.
+- **Command Reuse:** `clone_command` creates a new command from an existing one, with preset parameters.
+- **Decoupled Progress Reporting:** `progress_generator` labels progress, and commands choose what to display.
+- **Flexible Registration:** `add_command` supports command aliases and custom help text in the group's command list.
 - **Configurable Logging:** `log_settings` on a group enables colorized logging and a verbosity option.
-
-## Requirements
-
-- Python >= 3.10
-- [Click](https://click.palletsprojects.com/) >= 8.4
-- [Blinker](https://blinker.readthedocs.io/) >= 1.9
 
 ## Installation
 
@@ -51,7 +36,11 @@ pip install git+https://github.com/RC2215/clique.git
 
 The package is imported as `rc_clique`.
 
+Requires Python 3.10+, [Click](https://click.palletsprojects.com/) 8.4+ and [Blinker](https://blinker.readthedocs.io/) 1.9+.
+
 ## Usage Example
+
+![Running example.py: the help page, then demo with logs and a progress bar, then clone](https://raw.githubusercontent.com/RC2215/clique/main/docs/_static/demo.gif)
 
 ```python
 import logging
@@ -66,7 +55,7 @@ from rc_clique.progress_notification import progress_generator
 _logger = logging.getLogger(__name__)
 
 LOG_SETTINGS: Final[LogSettings] = {'default_level': logging.INFO}
-TEMPLATES: Final[dict[str, str]] = {'task_completed': '$time. Everything you need is here.'}
+TEMPLATES: Final[dict[str, str]] = {'task_completed': 'Done! Everything you need is here $time.'}
 
 
 def get_package() -> str:
@@ -85,7 +74,7 @@ def command(leader: Leader, question: str) -> None:
     """
     with leader.progress_notification('example.package_implementation'):
         package = get_package()
-    leader.send_message(key='task_completed', values={'time': 'Now'})
+    leader.send_message(key='task_completed', values={'time': 'now'})
 
     leader.send_message(f'Check the {package} documentation for: "{question}"')
 
@@ -104,6 +93,34 @@ group.add_command(new_command, help_text='Like "command", but with a preset ques
 
 if __name__ == '__main__':
     group()
+```
+
+### Custom Leader
+
+A minimal `Leader` override: the same `command` from above, now answering in Slack.
+
+```python
+import os
+from typing import Any
+
+import requests
+
+SLACK_TEMPLATES: Final[dict[str, str]] = {'task_completed': ':trophy: Great work, team!'}
+
+
+class SlackLeader(Leader):
+    def _echo(self, text: str, **kwargs: Any) -> None:
+        webhook_url = os.environ['SLACK_WEBHOOK_URL']
+        response = requests.post(webhook_url, json={'text': text}, timeout=10)
+        response.raise_for_status()
+
+
+@click.group(cls=CliqueGroup, leader_class=SlackLeader, message_templates=SLACK_TEMPLATES)
+def team() -> None:
+    pass
+
+
+team.add_command(command, name='demo')
 ```
 
 ## License
