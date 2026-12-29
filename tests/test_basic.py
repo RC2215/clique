@@ -221,6 +221,18 @@ def test_alias_help(runner, group):
     assert 'Usage: group status' in result.output
 
 
+def test_misspelled_alias(runner, group):
+    @click.command()
+    def status():
+        pass
+
+    group.add_command(status, aliases=['stat'])
+
+    result = runner.invoke(group, ['statsu'])
+    assert result.exit_code == 2
+    assert "No such command 'statsu'. (Did you mean one of: 'stat', 'status'?)" in result.output
+
+
 @pytest.mark.parametrize(
     'name, aliases, conflict',
     [

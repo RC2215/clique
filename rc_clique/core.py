@@ -5,7 +5,7 @@ from gettext import gettext as _
 from os import PathLike
 from typing import Any, ParamSpec, TextIO, TypeVar, overload
 
-from click import Command, Context, Group, HelpFormatter, Option, Parameter, get_current_context
+from click import Command, Context, Group, HelpFormatter, NoSuchCommand, Option, Parameter, get_current_context
 
 from ._logger import set_logger
 from ._typing import LogSettings
@@ -160,7 +160,10 @@ class CliqueGroup(Group):
         return super().get_command(ctx, cmd_name)
 
     def resolve_command(self, ctx: Context, args: list[str]) -> tuple[str | None, Command | None, list[str]]:
-        cmd_name, cmd, args = super().resolve_command(ctx, args)
+        try:
+            cmd_name, cmd, args = super().resolve_command(ctx, args)
+        except NoSuchCommand as e:
+            raise NoSuchCommand(e.command_name, possibilities=[*self.commands, *self._aliases], ctx=ctx) from None
         if cmd_name is not None:
             cmd_name = self._aliases.get(cmd_name, cmd_name)
         return cmd_name, cmd, args
