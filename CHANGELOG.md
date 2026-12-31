@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add support for disabling log colors using the `NO_COLOR` environment variable.
+
 ### Fixed
 
 - Add aliases to suggestions for misspelled commands.
