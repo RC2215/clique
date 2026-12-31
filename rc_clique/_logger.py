@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 from os import PathLike
 from typing import Any, ClassVar, TextIO
@@ -66,7 +67,8 @@ def set_logger(level: int, stream: TextIO | None = None, file_path: str | PathLi
     stream = stream if stream is not None else sys.stderr
     handler = logging.StreamHandler(stream)
     handler.setLevel(level)
-    handler.setFormatter(ColoredStreamFormatter() if isatty(stream) else BaseFormatter())
+    use_colors = isatty(stream) and not os.environ.get('NO_COLOR')
+    handler.setFormatter(ColoredStreamFormatter() if use_colors else BaseFormatter())
 
     logger.addHandler(handler)
     _handlers.append(handler)

@@ -92,7 +92,8 @@ def test_set_logger_record_format(log_file, stream):
         (logging.CRITICAL, '\x1b[31;1m'),
     ],
 )
-def test_set_logger_tty_colors(tty_stream, level, color):
+def test_set_logger_tty_colors(monkeypatch, tty_stream, level, color):
+    monkeypatch.delenv('NO_COLOR', raising=False)
     set_logger(logging.DEBUG, tty_stream)
 
     logger = logging.getLogger('clique.test')
@@ -101,6 +102,19 @@ def test_set_logger_tty_colors(tty_stream, level, color):
     output = tty_stream.getvalue()
     assert output.startswith(color)
     assert output.endswith(f'{log_text}\x1b[0m\n')
+
+
+@pytest.mark.parametrize('no_color, is_colorized', [('1', False), ('0', False), ('', True)])
+def test_set_logger_no_color(monkeypatch, tty_stream, no_color, is_colorized):
+    monkeypatch.setenv('NO_COLOR', no_color)
+    set_logger(logging.INFO, tty_stream)
+
+    logger = logging.getLogger('clique.test')
+    info_text = 'My black-and-white vision'
+    logger.info(info_text)
+    output = tty_stream.getvalue()
+    assert info_text in output
+    assert ('\x1b[' in output) == is_colorized
 
 
 def test_set_logger_broken_isatty(broken_stream):
