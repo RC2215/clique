@@ -233,6 +233,21 @@ def test_misspelled_alias(runner, group):
     assert "No such command 'statsu'. (Did you mean one of: 'stat', 'status'?)" in result.output
 
 
+@pytest.mark.parametrize('typo', ['hidden-tak', 'old-nme'])
+def test_misspelling_does_not_suggest_hidden_commands_or_aliases(runner, group, typo):
+    @click.command(hidden=True)
+    def hidden_task():
+        pass
+
+    group.add_command(hidden_task, aliases=['old-name'])
+
+    result = runner.invoke(group, [typo])
+    assert result.exit_code == 2
+    assert f"No such command '{typo}'." in result.output
+    assert 'hidden-task' not in result.output
+    assert 'old-name' not in result.output
+
+
 @pytest.mark.parametrize(
     'name, aliases, conflict',
     [
