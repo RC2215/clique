@@ -163,7 +163,12 @@ class CliqueGroup(Group):
         try:
             cmd_name, cmd, args = super().resolve_command(ctx, args)
         except NoSuchCommand as e:
-            raise NoSuchCommand(e.command_name, possibilities=[*self.commands, *self._aliases], ctx=ctx) from None
+            possibilities = [
+                name
+                for name in (*self.commands, *self._aliases)
+                if (candidate := self.get_command(ctx, name)) is not None and not candidate.hidden
+            ]
+            raise NoSuchCommand(e.command_name, possibilities=possibilities, ctx=ctx) from None
         if cmd_name is not None:
             cmd_name = self._aliases.get(cmd_name, cmd_name)
         return cmd_name, cmd, args
